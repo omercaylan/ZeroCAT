@@ -8,8 +8,9 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic src/main.cpp -o build/cardputer-command-
 ./build/cardputer-command-runner
 ```
 
-Ok tuşlarıyla bir komut seç, Enter ile çalıştır. Çıktıda yukarı ve aşağı kaydırmak
-için ok tuşlarını kullan. Esc komut listesine döner, Q listeden çıkar.
+Ok tuşlarıyla veya K (yukarı) ve J (aşağı) tuşlarıyla bir komut seç.
+Enter ile çalıştır. Çıktıda aynı tuşlarla kaydır. Esc komut listesine döner,
+Q listeden çıkar.
 
 Komutlar oturum kullanıcısının yetkileriyle çalışır. `ethercat master` çıktısı,
 kullanıcının `/dev/EtherCAT0` erişimi yoksa izin hatasını gösterir.

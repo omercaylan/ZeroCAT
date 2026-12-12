@@ -67,6 +67,10 @@ int readByte(int delay) {
 
 Key readKey() {
     switch (readByte(-1)) {
+        case 'k':
+        case 'K': return Key::Up;
+        case 'j':
+        case 'J': return Key::Down;
         case -2:
         case 3:
         case 'q':
@@ -145,7 +149,7 @@ void view(const Output& output, const char* command) {
         }
         std::cout << (output.code ? "\033[31m" : "\033[32m")
                   << "Exit " << output.code << "\033[0m  " << output.elapsed.count()
-                  << " ms\nEsc/Q Back" << std::flush;
+                  << " ms\nK/J Scroll  Esc/Q Back" << std::flush;
         switch (readKey()) {
             case Key::Escape:
             case Key::Quit: return;
@@ -176,7 +180,7 @@ int main() {
             else std::cout << "  ";
             std::cout << commands[index] << "\033[0m\n";
         }
-        std::cout << "Enter Run  Q Quit" << std::flush;
+        std::cout << "K/J Move  Enter Run  Q Quit" << std::flush;
         switch (readKey()) {
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
