@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <iostream>
 #include <sstream>
@@ -14,11 +15,18 @@
 #include <unistd.h>
 
 namespace {
-constexpr std::array commands{"uptime", "ethercat master"};
-constexpr std::array invocations{
-    "timeout -k 1s 5s uptime 2>&1",
-    "timeout -k 1s 5s ethercat master 2>&1",
+constexpr std::array commands{
+    "uptime", "ethercat master", "ethercat slaves", "ethercat slaves -v",
+    "ethercat version", "ip -br link", "uname -a", "free -h", "systemctl --failed",
 };
+
+winsize terminalSize() {
+    winsize size{};
+    ioctl(STDOUT_FILENO, TIOCGWINSZ, &size);
+    if (size.ws_col == 0) size.ws_col = 40;
+    if (size.ws_row == 0) size.ws_row = 11;
+    return size;
+}
 
 class Terminal {
 public:
@@ -81,11 +89,15 @@ Key readKey() {
 struct Output {
     std::vector<std::string> lines;
     int code;
+    std::chrono::milliseconds elapsed{};
 };
 
 Output execute(std::size_t selected) {
     constexpr std::size_t limit = 16 * 1024;
-    auto* pipe = popen(invocations[selected], "r");
+    // The menu contains only fixed command strings.
+    const auto invocation = std::string("timeout -k 1s 5s ") + commands[selected] + " 2>&1";
+    const auto started = std::chrono::steady_clock::now();
+    auto* pipe = popen(invocation.c_str(), "r");
     if (!pipe) return {{"Could not start command"}, 1};
 
     std::string content;
@@ -98,6 +110,8 @@ Output execute(std::size_t selected) {
     }
     const auto status = pclose(pipe);
     Output output{{}, status >= 0 && WIFEXITED(status) ? WEXITSTATUS(status) : 1};
+    output.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started);
     for (auto& byte : content) {
         const auto value = static_cast<unsigned char>(byte);
         if ((value < ' ' && value != '\n') || value == 127) byte = ' ';
@@ -112,10 +126,9 @@ Output execute(std::size_t selected) {
 void view(const Output& output, const char* command) {
     std::size_t offset = 0;
     for (;;) {
-        winsize size{};
-        ioctl(STDOUT_FILENO, TIOCGWINSZ, &size);
-        const auto columns = size.ws_col > 0 ? size.ws_col : 40;
-        const auto rows = size.ws_row > 3 ? size.ws_row - 3 : 8;
+        const auto size = terminalSize();
+        const auto columns = size.ws_col;
+        const auto rows = std::max(1, size.ws_row - 3);
         std::vector<std::string> wrapped;
         for (const auto& line : output.lines) {
             if (line.empty()) wrapped.emplace_back();
@@ -131,7 +144,8 @@ void view(const Output& output, const char* command) {
             std::cout << wrapped[index] << '\n';
         }
         std::cout << (output.code ? "\033[31m" : "\033[32m")
-                  << "Exit " << output.code << "\033[0m  Esc/Q Back" << std::flush;
+                  << "Exit " << output.code << "\033[0m  " << output.elapsed.count()
+                  << " ms\nEsc/Q Back" << std::flush;
         switch (readKey()) {
             case Key::Escape:
             case Key::Quit: return;
@@ -150,14 +164,19 @@ int main() {
         return 1;
     }
     std::size_t selected = 0;
+    std::size_t first = 0;
     for (;;) {
-        std::cout << "\033[H\033[2J\033[36mCommand Runner\033[0m\n\n";
-        for (std::size_t index = 0; index < commands.size(); ++index) {
+        const auto visible = static_cast<std::size_t>(std::max(1, terminalSize().ws_row - 2));
+        first = std::min(first, selected);
+        if (selected - first >= visible) first = selected - visible + 1;
+        first = std::min(first, commands.size() - std::min(visible, commands.size()));
+        std::cout << "\033[H\033[2J\033[36mCommand Runner\033[0m\n";
+        for (auto index = first; index < std::min(first + visible, commands.size()); ++index) {
             if (selected == index) std::cout << "\033[7m> ";
             else std::cout << "  ";
             std::cout << commands[index] << "\033[0m\n";
         }
-        std::cout << "\nEnter Run  Q Quit" << std::flush;
+        std::cout << "Enter Run  Q Quit" << std::flush;
         switch (readKey()) {
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
