@@ -3,10 +3,16 @@
 #include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
+#include <nlohmann/json.hpp>
 
 #include <poll.h>
 #include <fcntl.h>
@@ -16,10 +22,63 @@
 #include <unistd.h>
 
 namespace {
-constexpr std::array commands{
+constexpr std::array defaults{
     "uptime", "ethercat master", "ethercat slaves", "ethercat slaves -v",
     "ethercat version", "ip -br link", "uname -a", "free -h", "systemctl --failed",
 };
+
+struct Command {
+    std::string text;
+    int timeoutMs = 5000;
+};
+
+std::filesystem::path configFile() {
+    namespace fs = std::filesystem;
+    if (const auto* config = std::getenv("XDG_CONFIG_HOME"); config && fs::path(config).is_absolute())
+        return fs::path(config) / "cardputer-command-runner/commands.json";
+    if (const auto* home = std::getenv("HOME"); home && fs::path(home).is_absolute())
+        return fs::path(home) / ".config/cardputer-command-runner/commands.json";
+    throw std::runtime_error("No configuration directory");
+}
+
+std::vector<Command> loadCommands() {
+    const auto path = configFile();
+    if (!std::filesystem::exists(path)) return {};
+    std::ifstream input(path);
+    auto entries = nlohmann::json::parse(input).at("commands");
+    if (!entries.is_array()) throw std::runtime_error("Expected a commands array");
+    if (entries.empty()) throw std::runtime_error("Empty command list");
+    std::vector<Command> commands;
+    for (const auto& entry : entries) {
+        auto text = entry.at("command").get<std::string>();
+        const auto& timeout = entry.at("timeout_ms");
+        if (text.empty() || text.size() > 1024 ||
+            std::any_of(text.begin(), text.end(), [](unsigned char ch) { return ch < 32 || ch == 127; }) ||
+            !timeout.is_number_integer() || timeout < 1 || timeout > 3600000)
+            throw std::runtime_error("Invalid command or timeout");
+        commands.push_back({std::move(text), timeout.get<int>()});
+    }
+    return commands;
+}
+
+void saveCommands(const std::vector<Command>& commands) {
+    auto entries = nlohmann::json::array();
+    for (const auto& command : commands)
+        entries.push_back({{"command", command.text}, {"timeout_ms", command.timeoutMs}});
+    const auto contents = nlohmann::json{{"commands", entries}}.dump(2) + "\n";
+    const auto path = configFile();
+    std::filesystem::create_directories(path.parent_path());
+    auto temporary = path.string() + ".XXXXXX";
+    const auto fd = mkstemp(temporary.data());
+    if (fd == -1) throw std::runtime_error("Could not create temporary file");
+    const auto written = write(fd, contents.data(), contents.size());
+    const auto closed = close(fd);
+    if (written != static_cast<ssize_t>(contents.size()) || closed == -1 ||
+        rename(temporary.c_str(), path.c_str()) == -1) {
+        unlink(temporary.c_str());
+        throw std::runtime_error("Could not save commands");
+    }
+}
 
 winsize terminalSize() {
     winsize size{};
@@ -53,7 +112,7 @@ private:
     termios original_{};
 };
 
-enum class Key { Up, Down, Enter, Escape, Quit, Other };
+enum class Key { Up, Down, Enter, Escape, Add, Quit, Other };
 
 int readByte(int delay) {
     pollfd input{STDIN_FILENO, POLLIN, 0};
@@ -68,6 +127,8 @@ int readByte(int delay) {
 
 Key readKey(int delay = -1) {
     switch (readByte(delay)) {
+        case 'a':
+        case 'A': return Key::Add;
         case 'k':
         case 'K': return Key::Up;
         case 'j':
@@ -91,6 +152,27 @@ Key readKey(int delay = -1) {
     }
 }
 
+std::string editCommand() {
+    std::string text;
+    for (;;) {
+        const auto width = static_cast<std::size_t>(std::max(1, terminalSize().ws_col - 2));
+        const auto offset = text.size() >= width ? text.size() - width + 1 : 0;
+        std::cout << "\033[H\033[2JAdd command\n> " << text.substr(offset)
+                  << "\nEnter Save  Esc Back" << std::flush;
+        const auto byte = readByte(-1);
+        if (byte == '\r' || byte == '\n') {
+            const auto first = text.find_first_not_of(' ');
+            return first == std::string::npos ? std::string{} : text.substr(first);
+        }
+        if (byte == 27 || byte == 3 || byte < 0) return {};
+        if (byte == 127 || byte == 8) {
+            if (!text.empty()) text.pop_back();
+        } else if (byte >= 32 && byte < 127 && text.size() < 1024) {
+            text.push_back(static_cast<char>(byte));
+        }
+    }
+}
+
 struct Output {
     std::vector<std::string> lines;
     int code;
@@ -98,7 +180,7 @@ struct Output {
     const char* notice = nullptr;
 };
 
-Output execute(std::size_t selected, pid_t& pending) {
+Output execute(const Command& command, pid_t& pending) {
     using Clock = std::chrono::steady_clock;
     constexpr std::size_t limit = 16 * 1024;
     int pipeEnds[2];
@@ -121,8 +203,7 @@ Output execute(std::size_t selected, pid_t& pending) {
         }
         close(input);
         close(pipeEnds[1]);
-        // Only fixed menu entries reach this shell.
-        execl("/bin/sh", "sh", "-c", commands[selected], static_cast<char*>(nullptr));
+        execl("/bin/sh", "sh", "-c", command.text.c_str(), static_cast<char*>(nullptr));
         _exit(127);
     }
     close(pipeEnds[1]);
@@ -146,7 +227,7 @@ Output execute(std::size_t selected, pid_t& pending) {
                 return {{"Could not collect command status"}, 1};
             }
         }
-        const auto remaining = started + std::chrono::seconds(5) - Clock::now();
+        const auto remaining = started + std::chrono::milliseconds(command.timeoutMs) - Clock::now();
         if (remaining <= Clock::duration::zero()) {
             notice = "Command timed out";
             break;
@@ -242,8 +323,19 @@ int main() {
     std::size_t first = 0;
     pid_t pending = -1;
     const char* notice = nullptr;
+    std::vector<Command> commands;
+    bool configReadable = true;
+    try {
+        commands = loadCommands();
+    } catch (const std::exception&) {
+        configReadable = false;
+        notice = "Cannot read commands.json";
+    }
+    if (commands.empty())
+        for (const auto* command : defaults) commands.push_back({command});
     for (;;) {
-        const auto visible = static_cast<std::size_t>(std::max(1, terminalSize().ws_row - 2));
+        const auto size = terminalSize();
+        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 2));
         first = std::min(first, selected);
         if (selected - first >= visible) first = selected - visible + 1;
         first = std::min(first, commands.size() - std::min(visible, commands.size()));
@@ -252,9 +344,10 @@ int main() {
         for (auto index = first; index < std::min(first + visible, commands.size()); ++index) {
             if (selected == index) std::cout << "\033[7m> ";
             else std::cout << "  ";
-            std::cout << commands[index] << "\033[0m\n";
+            std::cout << commands[index].text.substr(0, std::max(1, size.ws_col - 2))
+                      << "\033[0m\n";
         }
-        std::cout << "K/J Move  Enter Run  Q Quit" << std::flush;
+        std::cout << "K/J Move A Add Enter Run Q Quit" << std::flush;
         auto key = readKey(pending > 0 ? 50 : -1);
         while (pending > 0) {
             const auto result = waitpid(pending, nullptr, WNOHANG);
@@ -266,16 +359,35 @@ int main() {
         switch (key) {
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
+            case Key::Add: {
+                if (!configReadable) {
+                    notice = "Cannot read commands.json";
+                    break;
+                }
+                auto text = editCommand();
+                if (text.empty()) break;
+                commands.push_back({std::move(text)});
+                try {
+                    saveCommands(commands);
+                    selected = commands.size() - 1;
+                    notice = "Command saved";
+                } catch (const std::exception&) {
+                    commands.pop_back();
+                    notice = "Could not save command";
+                }
+                break;
+            }
             case Key::Enter: {
                 if (pending > 0) {
                     notice = "Waiting for previous command";
                     break;
                 }
-                std::cout << "\033[H\033[2JRunning " << commands[selected]
+                const auto& command = commands[selected];
+                std::cout << "\033[H\033[2JRunning " << command.text
                           << "\nEsc Cancel" << std::flush;
-                const auto output = execute(selected, pending);
+                const auto output = execute(command, pending);
                 notice = output.notice;
-                if (!notice) view(output, commands[selected]);
+                if (!notice) view(output, command.text.c_str());
                 break;
             }
             case Key::Quit: return 0;
