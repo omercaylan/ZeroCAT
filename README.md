@@ -13,7 +13,8 @@ Ok tuşlarıyla veya F (yukarı) ve X (aşağı) tuşlarıyla bir komut seç.
 Enter ile çalıştır. Çıktıda aynı tuşlarla kaydır. Esc komut listesine döner,
 Q listeden çıkar.
 
-**A** ile komut ekle. Enter kaydeder, Esc formu kapatır. Yeni komut ancak
+**A** ile komut ekle, **E** ile seçili komutu düzenle. Backspace son karakteri,
+Ctrl+U tüm satırı siler. Enter kaydeder, Esc formu kapatır. Komut ancak
 listeden seçip Enter'a bastığında çalışır. Liste varsayılan olarak
 `~/.config/cardputer-command-runner/commands.json` dosyasına kaydedilir.
 `XDG_CONFIG_HOME` ayarlıysa o dizin kullanılır.

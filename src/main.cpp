@@ -112,7 +112,7 @@ private:
     termios original_{};
 };
 
-enum class Key { Up, Down, Enter, Escape, Add, Quit, Other };
+enum class Key { Up, Down, Enter, Escape, Add, Edit, Quit, Other };
 
 int readByte(int delay) {
     pollfd input{STDIN_FILENO, POLLIN, 0};
@@ -129,6 +129,8 @@ Key readKey(int delay = -1) {
     switch (readByte(delay)) {
         case 'a':
         case 'A': return Key::Add;
+        case 'e':
+        case 'E': return Key::Edit;
         case 'f':
         case 'F': return Key::Up;
         case 'x':
@@ -152,20 +154,21 @@ Key readKey(int delay = -1) {
     }
 }
 
-std::string editCommand() {
-    std::string text;
+std::string editCommand(const char* title, std::string text) {
     for (;;) {
         const auto width = static_cast<std::size_t>(std::max(1, terminalSize().ws_col - 2));
         const auto offset = text.size() >= width ? text.size() - width + 1 : 0;
-        std::cout << "\033[H\033[2JAdd command\n> " << text.substr(offset)
-                  << "\nEnter Save  Esc Back" << std::flush;
+        std::cout << "\033[H\033[2J" << title << "\n> " << text.substr(offset)
+                  << "\nEnter Save  Esc Back\nCtrl+U Clear" << std::flush;
         const auto byte = readByte(-1);
         if (byte == '\r' || byte == '\n') {
             const auto first = text.find_first_not_of(' ');
             return first == std::string::npos ? std::string{} : text.substr(first);
         }
         if (byte == 27 || byte == 3 || byte < 0) return {};
-        if (byte == 127 || byte == 8) {
+        if (byte == 21) {
+            text.clear();
+        } else if (byte == 127 || byte == 8) {
             if (!text.empty()) text.pop_back();
         } else if (byte >= 32 && byte < 127 && text.size() < 1024) {
             text.push_back(static_cast<char>(byte));
@@ -335,7 +338,7 @@ int main() {
         for (const auto* command : defaults) commands.push_back({command});
     for (;;) {
         const auto size = terminalSize();
-        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 2));
+        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 3));
         first = std::min(first, selected);
         if (selected - first >= visible) first = selected - visible + 1;
         first = std::min(first, commands.size() - std::min(visible, commands.size()));
@@ -347,7 +350,7 @@ int main() {
             std::cout << commands[index].text.substr(0, std::max(1, size.ws_col - 2))
                       << "\033[0m\n";
         }
-        std::cout << "F/X Move A Add Enter Run Q Quit" << std::flush;
+        std::cout << "F/X Move  A Add  E Edit\nEnter Run  Q Quit" << std::flush;
         auto key = readKey(pending > 0 ? 50 : -1);
         while (pending > 0) {
             const auto result = waitpid(pending, nullptr, WNOHANG);
@@ -359,20 +362,25 @@ int main() {
         switch (key) {
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
-            case Key::Add: {
+            case Key::Add:
+            case Key::Edit: {
                 if (!configReadable) {
                     notice = "Cannot read commands.json";
                     break;
                 }
-                auto text = editCommand();
+                const bool editing = key == Key::Edit;
+                auto text = editing ? editCommand("Edit command", commands[selected].text)
+                                    : editCommand("Add command", {});
                 if (text.empty()) break;
-                commands.push_back({std::move(text)});
                 try {
-                    saveCommands(commands);
-                    selected = commands.size() - 1;
+                    auto updated = commands;
+                    if (editing) updated[selected].text = std::move(text);
+                    else updated.push_back({std::move(text)});
+                    saveCommands(updated);
+                    commands.swap(updated);
+                    if (!editing) selected = commands.size() - 1;
                     notice = "Command saved";
                 } catch (const std::exception&) {
-                    commands.pop_back();
                     notice = "Could not save command";
                 }
                 break;
