@@ -9,7 +9,7 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic src/main.cpp -o build/cardputer-command-
 ./build/cardputer-command-runner
 ```
 
-Ok tuşlarıyla veya K (yukarı) ve J (aşağı) tuşlarıyla bir komut seç.
+Ok tuşlarıyla veya F (yukarı) ve X (aşağı) tuşlarıyla bir komut seç.
 Enter ile çalıştır. Çıktıda aynı tuşlarla kaydır. Esc komut listesine döner,
 Q listeden çıkar.
 

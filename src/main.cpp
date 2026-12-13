@@ -129,10 +129,10 @@ Key readKey(int delay = -1) {
     switch (readByte(delay)) {
         case 'a':
         case 'A': return Key::Add;
-        case 'k':
-        case 'K': return Key::Up;
-        case 'j':
-        case 'J': return Key::Down;
+        case 'f':
+        case 'F': return Key::Up;
+        case 'x':
+        case 'X': return Key::Down;
         case -2:
         case 3:
         case 'q':
@@ -301,7 +301,7 @@ void view(const Output& output, const char* command) {
         }
         std::cout << (output.code ? "\033[31m" : "\033[32m")
                   << "Exit " << output.code << "\033[0m  " << output.elapsed.count()
-                  << " ms\nK/J Scroll  Esc/Q Back" << std::flush;
+                  << " ms\nF/X Scroll  Esc/Q Back" << std::flush;
         switch (readKey()) {
             case Key::Escape:
             case Key::Quit: return;
@@ -347,7 +347,7 @@ int main() {
             std::cout << commands[index].text.substr(0, std::max(1, size.ws_col - 2))
                       << "\033[0m\n";
         }
-        std::cout << "K/J Move A Add Enter Run Q Quit" << std::flush;
+        std::cout << "F/X Move A Add Enter Run Q Quit" << std::flush;
         auto key = readKey(pending > 0 ? 50 : -1);
         while (pending > 0) {
             const auto result = waitpid(pending, nullptr, WNOHANG);
