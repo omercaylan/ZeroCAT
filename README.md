@@ -15,4 +15,5 @@ Q listeden çıkar.
 Komutlar oturum kullanıcısının yetkileriyle çalışır. `ethercat master` çıktısı,
 kullanıcının `/dev/EtherCAT0` erişimi yoksa izin hatasını gösterir.
 
-Bu prototip komut bitince çıktıyı gösterir. Komutlar beş saniyeyle sınırlıdır.
+Çıktı komut bitince görünür. Komut çalışırken Esc iptal eder. Komut beş
+saniyede bitmezse zaman aşımı mesajıyla listeye dönülür.

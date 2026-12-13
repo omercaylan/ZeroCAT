@@ -2,13 +2,14 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
-#include <cstdio>
+#include <csignal>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include <poll.h>
+#include <fcntl.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -65,8 +66,8 @@ int readByte(int delay) {
     return result > 0 && read(STDIN_FILENO, &byte, 1) == 1 ? byte : -2;
 }
 
-Key readKey() {
-    switch (readByte(-1)) {
+Key readKey(int delay = -1) {
+    switch (readByte(delay)) {
         case 'k':
         case 'K': return Key::Up;
         case 'j':
@@ -94,26 +95,96 @@ struct Output {
     std::vector<std::string> lines;
     int code;
     std::chrono::milliseconds elapsed{};
+    const char* notice = nullptr;
 };
 
-Output execute(std::size_t selected) {
+Output execute(std::size_t selected, pid_t& pending) {
+    using Clock = std::chrono::steady_clock;
     constexpr std::size_t limit = 16 * 1024;
-    // The menu contains only fixed command strings.
-    const auto invocation = std::string("timeout -k 1s 5s ") + commands[selected] + " 2>&1";
-    const auto started = std::chrono::steady_clock::now();
-    auto* pipe = popen(invocation.c_str(), "r");
-    if (!pipe) return {{"Could not start command"}, 1};
+    int pipeEnds[2];
+    if (pipe2(pipeEnds, O_CLOEXEC) == -1) return {{"Could not open output pipe"}, 1};
+    if (fcntl(pipeEnds[0], F_SETFL, O_NONBLOCK) == -1) {
+        close(pipeEnds[0]);
+        close(pipeEnds[1]);
+        return {{"Could not configure output pipe"}, 1};
+    }
+
+    const auto started = Clock::now();
+    const auto child = fork();
+    if (child == 0) {
+        close(pipeEnds[0]);
+        const auto input = open("/dev/null", O_RDONLY);
+        if (setpgid(0, 0) == -1 || input == -1 || dup2(input, STDIN_FILENO) == -1 ||
+            dup2(pipeEnds[1], STDOUT_FILENO) == -1 ||
+            dup2(pipeEnds[1], STDERR_FILENO) == -1) {
+            _exit(126);
+        }
+        close(input);
+        close(pipeEnds[1]);
+        // Only fixed menu entries reach this shell.
+        execl("/bin/sh", "sh", "-c", commands[selected], static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    close(pipeEnds[1]);
+    if (child == -1) {
+        close(pipeEnds[0]);
+        return {{"Could not start command"}, 1};
+    }
+    setpgid(child, child);
 
     std::string content;
     std::array<char, 1024> buffer{};
     bool truncated = false;
-    while (const auto count = fread(buffer.data(), 1, buffer.size(), pipe)) {
-        const auto keep = std::min(count, limit - content.size());
-        content.append(buffer.data(), keep);
-        truncated |= keep < count;
+    pollfd watched[]{{STDIN_FILENO, POLLIN, 0}, {pipeEnds[0], POLLIN, 0}};
+    int status = 0;
+    const char* notice = nullptr;
+    for (;;) {
+        if (watched[1].fd == -1) {
+            const auto result = waitpid(child, &status, WNOHANG);
+            if (result == child) break;
+            if (result == -1 && errno != EINTR) {
+                return {{"Could not collect command status"}, 1};
+            }
+        }
+        const auto remaining = started + std::chrono::seconds(5) - Clock::now();
+        if (remaining <= Clock::duration::zero()) {
+            notice = "Command timed out";
+            break;
+        }
+        const auto wait = std::clamp(std::chrono::ceil<std::chrono::milliseconds>(remaining).count(),
+                                     std::chrono::milliseconds::rep{1},
+                                     std::chrono::milliseconds::rep{50});
+        if (poll(watched, 2, static_cast<int>(wait)) == -1) {
+            if (errno == EINTR) continue;
+            notice = "Command monitor failed";
+            break;
+        }
+        if (watched[0].revents) {
+            const auto key = readKey();
+            if (key == Key::Escape || key == Key::Quit) {
+                notice = "Command cancelled";
+                break;
+            }
+        }
+        if (watched[1].revents) {
+            const auto count = read(pipeEnds[0], buffer.data(), buffer.size());
+            if (count > 0) {
+                const auto keep = std::min(static_cast<std::size_t>(count), limit - content.size());
+                content.append(buffer.data(), keep);
+                truncated |= keep < static_cast<std::size_t>(count);
+            } else if (count == 0 || (errno != EAGAIN && errno != EINTR)) {
+                close(pipeEnds[0]);
+                watched[1].fd = -1;
+            }
+        }
     }
-    const auto status = pclose(pipe);
-    Output output{{}, status >= 0 && WIFEXITED(status) ? WEXITSTATUS(status) : 1};
+    if (notice) {
+        kill(-child, SIGKILL);
+        if (watched[1].fd != -1) close(pipeEnds[0]);
+        pending = child;
+        return {{}, 1, {}, notice};
+    }
+    Output output{{}, WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status)};
     output.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started);
     for (auto& byte : content) {
@@ -169,25 +240,44 @@ int main() {
     }
     std::size_t selected = 0;
     std::size_t first = 0;
+    pid_t pending = -1;
+    const char* notice = nullptr;
     for (;;) {
         const auto visible = static_cast<std::size_t>(std::max(1, terminalSize().ws_row - 2));
         first = std::min(first, selected);
         if (selected - first >= visible) first = selected - visible + 1;
         first = std::min(first, commands.size() - std::min(visible, commands.size()));
-        std::cout << "\033[H\033[2J\033[36mCommand Runner\033[0m\n";
+        std::cout << "\033[H\033[2J\033[36m" << (notice ? notice : "Command Runner")
+                  << "\033[0m\n";
         for (auto index = first; index < std::min(first + visible, commands.size()); ++index) {
             if (selected == index) std::cout << "\033[7m> ";
             else std::cout << "  ";
             std::cout << commands[index] << "\033[0m\n";
         }
         std::cout << "K/J Move  Enter Run  Q Quit" << std::flush;
-        switch (readKey()) {
+        auto key = readKey(pending > 0 ? 50 : -1);
+        while (pending > 0) {
+            const auto result = waitpid(pending, nullptr, WNOHANG);
+            if (result == pending || (result == -1 && errno == ECHILD)) pending = -1;
+            if (key != Key::Other) break;
+            key = readKey(pending > 0 ? 50 : -1);
+        }
+        notice = nullptr;
+        switch (key) {
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
-            case Key::Enter:
-                std::cout << "\033[H\033[2JRunning " << commands[selected] << std::flush;
-                view(execute(selected), commands[selected]);
+            case Key::Enter: {
+                if (pending > 0) {
+                    notice = "Waiting for previous command";
+                    break;
+                }
+                std::cout << "\033[H\033[2JRunning " << commands[selected]
+                          << "\nEsc Cancel" << std::flush;
+                const auto output = execute(selected, pending);
+                notice = output.notice;
+                if (!notice) view(output, commands[selected]);
                 break;
+            }
             case Key::Quit: return 0;
             default: break;
         }
