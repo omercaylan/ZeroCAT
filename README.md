@@ -19,6 +19,9 @@ listeden seçip Enter'a bastığında çalışır. Liste varsayılan olarak
 `~/.config/cardputer-command-runner/commands.json` dosyasına kaydedilir.
 `XDG_CONFIG_HOME` ayarlıysa o dizin kullanılır.
 
+**D** ile seçili komut için silme onayını aç. Enter siler ve listeyi kaydeder,
+Esc listeye döner. Listede en az bir komut kalır.
+
 Özel komutlar `/bin/sh -c` ile çalışır. Borular, tırnaklama ve yönlendirmeler
 kabuk kurallarına tabidir. Etkileşimli komutlara klavyeden girdi iletilmez.
 

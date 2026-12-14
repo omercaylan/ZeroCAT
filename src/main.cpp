@@ -112,7 +112,7 @@ private:
     termios original_{};
 };
 
-enum class Key { Up, Down, Enter, Escape, Add, Edit, Quit, Other };
+enum class Key { Up, Down, Enter, Escape, Add, Edit, Delete, Quit, Other };
 
 int readByte(int delay) {
     pollfd input{STDIN_FILENO, POLLIN, 0};
@@ -131,6 +131,8 @@ Key readKey(int delay = -1) {
         case 'A': return Key::Add;
         case 'e':
         case 'E': return Key::Edit;
+        case 'd':
+        case 'D': return Key::Delete;
         case 'f':
         case 'F': return Key::Up;
         case 'x':
@@ -350,7 +352,7 @@ int main() {
             std::cout << commands[index].text.substr(0, std::max(1, size.ws_col - 2))
                       << "\033[0m\n";
         }
-        std::cout << "F/X Move  A Add  E Edit\nEnter Run  Q Quit" << std::flush;
+        std::cout << "F/X Move  A Add  E Edit\nEnter Run  D Del  Q Quit" << std::flush;
         auto key = readKey(pending > 0 ? 50 : -1);
         while (pending > 0) {
             const auto result = waitpid(pending, nullptr, WNOHANG);
@@ -382,6 +384,36 @@ int main() {
                     notice = "Command saved";
                 } catch (const std::exception&) {
                     notice = "Could not save command";
+                }
+                break;
+            }
+            case Key::Delete: {
+                if (!configReadable) {
+                    notice = "Cannot read commands.json";
+                    break;
+                }
+                if (commands.size() == 1) {
+                    notice = "Keep at least one command";
+                    break;
+                }
+                std::cout << "\033[H\033[2JDelete command?\n"
+                          << commands[selected].text.substr(0, size.ws_col)
+                          << "\nEnter Delete  Esc Back" << std::flush;
+                auto confirmation = readKey();
+                while (confirmation != Key::Enter && confirmation != Key::Escape &&
+                       confirmation != Key::Quit) {
+                    confirmation = readKey();
+                }
+                if (confirmation != Key::Enter) break;
+                try {
+                    auto updated = commands;
+                    updated.erase(updated.begin() + selected);
+                    saveCommands(updated);
+                    commands.swap(updated);
+                    selected = std::min(selected, commands.size() - 1);
+                    notice = "Command deleted";
+                } catch (const std::exception&) {
+                    notice = "Could not delete command";
                 }
                 break;
             }
