@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -31,6 +32,7 @@ struct Command {
     std::string text;
     int timeoutMs = 5000;
 };
+constexpr int maxTimeoutMs = 3600000;
 
 std::filesystem::path configFile() {
     namespace fs = std::filesystem;
@@ -54,7 +56,7 @@ std::vector<Command> loadCommands() {
         const auto& timeout = entry.at("timeout_ms");
         if (text.empty() || text.size() > 1024 ||
             std::any_of(text.begin(), text.end(), [](unsigned char ch) { return ch < 32 || ch == 127; }) ||
-            !timeout.is_number_integer() || timeout < 1 || timeout > 3600000)
+            !timeout.is_number_integer() || timeout < 1 || timeout > maxTimeoutMs)
             throw std::runtime_error("Invalid command or timeout");
         commands.push_back({std::move(text), timeout.get<int>()});
     }
@@ -112,7 +114,7 @@ private:
     termios original_{};
 };
 
-enum class Key { Up, Down, Enter, Escape, Add, Edit, Delete, Quit, Other };
+enum class Key { Up, Down, Enter, Escape, Add, Edit, Delete, Timeout, Quit, Other };
 
 int readByte(int delay) {
     pollfd input{STDIN_FILENO, POLLIN, 0};
@@ -133,6 +135,8 @@ Key readKey(int delay = -1) {
         case 'E': return Key::Edit;
         case 'd':
         case 'D': return Key::Delete;
+        case 't':
+        case 'T': return Key::Timeout;
         case 'f':
         case 'F': return Key::Up;
         case 'x':
@@ -156,7 +160,7 @@ Key readKey(int delay = -1) {
     }
 }
 
-std::string editCommand(const char* title, std::string text) {
+std::string editField(const char* title, std::string text) {
     for (;;) {
         const auto width = static_cast<std::size_t>(std::max(1, terminalSize().ws_col - 2));
         const auto offset = text.size() >= width ? text.size() - width + 1 : 0;
@@ -352,7 +356,7 @@ int main() {
             std::cout << commands[index].text.substr(0, std::max(1, size.ws_col - 2))
                       << "\033[0m\n";
         }
-        std::cout << "F/X Move  A Add  E Edit\nEnter Run  D Del  Q Quit" << std::flush;
+        std::cout << "F/X Move  A Add  E Edit\nEnter Run D Del T Time Q Quit" << std::flush;
         auto key = readKey(pending > 0 ? 50 : -1);
         while (pending > 0) {
             const auto result = waitpid(pending, nullptr, WNOHANG);
@@ -365,25 +369,42 @@ int main() {
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
             case Key::Add:
-            case Key::Edit: {
+            case Key::Edit:
+            case Key::Timeout: {
                 if (!configReadable) {
                     notice = "Cannot read commands.json";
                     break;
                 }
-                const bool editing = key == Key::Edit;
-                auto text = editing ? editCommand("Edit command", commands[selected].text)
-                                    : editCommand("Add command", {});
+                std::string text;
+                switch (key) {
+                    case Key::Add: text = editField("Add command", {}); break;
+                    case Key::Edit: text = editField("Edit command", commands[selected].text); break;
+                    default:
+                        text = editField("Timeout (ms)", std::to_string(commands[selected].timeoutMs));
+                        break;
+                }
                 if (text.empty()) break;
+                int timeoutMs = 0;
+                if (key == Key::Timeout) {
+                    const auto end = text.data() + text.size();
+                    const auto parsed = std::from_chars(text.data(), end, timeoutMs);
+                    if (parsed.ec != std::errc{} || parsed.ptr != end ||
+                        timeoutMs < 1 || timeoutMs > maxTimeoutMs) {
+                        notice = "Use 1 to 3600000 ms";
+                        break;
+                    }
+                }
                 try {
                     auto updated = commands;
-                    if (editing) updated[selected].text = std::move(text);
+                    if (key == Key::Timeout) updated[selected].timeoutMs = timeoutMs;
+                    else if (key == Key::Edit) updated[selected].text = std::move(text);
                     else updated.push_back({std::move(text)});
                     saveCommands(updated);
                     commands.swap(updated);
-                    if (!editing) selected = commands.size() - 1;
-                    notice = "Command saved";
+                    if (key == Key::Add) selected = commands.size() - 1;
+                    notice = key == Key::Timeout ? "Timeout saved" : "Command saved";
                 } catch (const std::exception&) {
-                    notice = "Could not save command";
+                    notice = key == Key::Timeout ? "Could not save timeout" : "Could not save command";
                 }
                 break;
             }

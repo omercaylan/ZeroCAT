@@ -22,6 +22,9 @@ listeden seçip Enter'a bastığında çalışır. Liste varsayılan olarak
 **D** ile seçili komut için silme onayını aç. Enter siler ve listeyi kaydeder,
 Esc listeye döner. Listede en az bir komut kalır.
 
+**T** ile seçili komutun zaman aşımını milisaniye olarak ayarla. Örneğin
+`10000` 10 saniyedir. Enter kaydeder, Esc değişikliği iptal eder.
+
 Özel komutlar `/bin/sh -c` ile çalışır. Borular, tırnaklama ve yönlendirmeler
 kabuk kurallarına tabidir. Etkileşimli komutlara klavyeden girdi iletilmez.
 
