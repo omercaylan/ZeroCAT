@@ -38,3 +38,6 @@ zaman aşımı beş saniyedir. Bu süre dolduğunda mesajla birlikte listeye dö
 `~/.local/share/cardputer-command-runner/logs/` dizinine yazılır.
 `XDG_DATA_HOME` ayarlıysa o dizin kullanılır. Log komutu, kayıt zamanını,
 çıkış kodunu, süreyi ve birleştirilmiş stdout/stderr çıktısını içerir.
+
+Ana menüde **L** ile kayıtlı logları aç. En yeni dosyalar üstte görünür.
+**F/X** ile bir dosya seç, Enter ile aç ve Esc ile geri dön.

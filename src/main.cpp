@@ -13,6 +13,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <nlohmann/json.hpp>
 
@@ -115,7 +116,7 @@ private:
     termios original_{};
 };
 
-enum class Key { Up, Down, Enter, Escape, Add, Edit, Delete, Timeout, Save, Quit, Other };
+enum class Key { Up, Down, Enter, Escape, Add, Edit, Delete, Timeout, Save, Logs, Quit, Other };
 
 int readByte(int delay) {
     pollfd input{STDIN_FILENO, POLLIN, 0};
@@ -140,6 +141,8 @@ Key readKey(int delay = -1) {
         case 'T': return Key::Timeout;
         case 's':
         case 'S': return Key::Save;
+        case 'l':
+        case 'L': return Key::Logs;
         case 'f':
         case 'F': return Key::Up;
         case 'x':
@@ -291,7 +294,7 @@ Output execute(const Command& command, pid_t& pending) {
     return output;
 }
 
-void saveLog(const Output& output, const char* command) {
+std::filesystem::path logDirectory() {
     namespace fs = std::filesystem;
     fs::path data;
     if (const auto* xdg = std::getenv("XDG_DATA_HOME"); xdg && fs::path(xdg).is_absolute()) {
@@ -302,6 +305,11 @@ void saveLog(const Output& output, const char* command) {
         throw std::runtime_error("No data directory");
     }
 
+    return data / "cardputer-command-runner/logs";
+}
+
+void saveLog(const Output& output, const char* command) {
+    namespace fs = std::filesystem;
     const auto now = std::time(nullptr);
     std::tm utc{};
     char timestamp[32]{};
@@ -316,7 +324,7 @@ void saveLog(const Output& output, const char* command) {
     for (const auto& line : output.lines) log << line << '\n';
     const auto contents = log.str();
 
-    const auto directory = data / "cardputer-command-runner/logs";
+    const auto directory = logDirectory();
     fs::create_directories(directory);
     auto filename = (directory / (std::string(timestamp) + "-XXXXXX.log")).string();
     const auto fd = mkstemps(filename.data(), 4);
@@ -329,13 +337,13 @@ void saveLog(const Output& output, const char* command) {
     }
 }
 
-void view(const Output& output, const char* command) {
+void view(const Output& output, const char* title, bool savedLog = false) {
     std::size_t offset = 0;
     const char* notice = nullptr;
     for (;;) {
         const auto size = terminalSize();
         const auto columns = size.ws_col;
-        const auto rows = std::max(1, size.ws_row - 3);
+        const auto rows = std::max(1, size.ws_row - (savedLog ? 2 : 3));
         std::vector<std::string> wrapped;
         for (const auto& line : output.lines) {
             if (line.empty()) wrapped.emplace_back();
@@ -346,21 +354,27 @@ void view(const Output& output, const char* command) {
         const auto maxOffset = wrapped.size() > static_cast<std::size_t>(rows)
                                    ? wrapped.size() - rows : 0;
         offset = std::min(offset, maxOffset);
-        std::cout << "\033[H\033[2J\033[36m" << command << "\033[0m\n";
+        std::cout << "\033[H\033[2J\033[36m" << std::string_view(title).substr(0, columns)
+                  << "\033[0m\n";
         for (auto index = offset; index < std::min(offset + rows, wrapped.size()); ++index) {
             std::cout << wrapped[index] << '\n';
         }
-        std::cout << (output.code ? "\033[31m" : "\033[32m")
-                  << "Exit " << output.code << "\033[0m  " << output.elapsed.count()
-                  << " ms\n" << (notice ? notice : "F/X Scroll S Save Esc Back") << std::flush;
+        if (!savedLog) {
+            std::cout << (output.code ? "\033[31m" : "\033[32m")
+                      << "Exit " << output.code << "\033[0m  " << output.elapsed.count()
+                      << " ms\n";
+        }
+        std::cout << (notice ? notice : savedLog ? "F/X Scroll Esc Back"
+                                                : "F/X Scroll S Save Esc Back") << std::flush;
         const auto key = readKey();
         notice = nullptr;
         switch (key) {
             case Key::Escape:
             case Key::Quit: return;
             case Key::Save:
+                if (savedLog) break;
                 try {
-                    saveLog(output, command);
+                    saveLog(output, title);
                     notice = "Log saved";
                 } catch (const std::exception&) {
                     notice = "Could not save log";
@@ -368,6 +382,81 @@ void view(const Output& output, const char* command) {
                 break;
             case Key::Up: if (offset > 0) --offset; break;
             case Key::Down: if (offset < maxOffset) ++offset; break;
+            default: break;
+        }
+    }
+}
+
+Output readLog(const std::filesystem::path& path) {
+    constexpr std::size_t limit = 32 * 1024;
+    std::ifstream input(path, std::ios::binary);
+    std::string contents(limit, '\0');
+    input.read(contents.data(), contents.size());
+    if (!input.is_open() || input.bad() || (input.fail() && !input.eof())) {
+        throw std::runtime_error("Could not read log");
+    }
+    contents.resize(input.gcount());
+    const bool truncated = input.peek() != std::char_traits<char>::eof();
+    for (auto& ch : contents) {
+        const auto byte = static_cast<unsigned char>(ch);
+        if ((byte < 32 && byte != '\n') || byte == 127) ch = ' ';
+    }
+    Output output{{}, 0};
+    std::istringstream lines(contents);
+    for (std::string line; std::getline(lines, line);) output.lines.push_back(line);
+    if (output.lines.empty()) output.lines.emplace_back("(empty log)");
+    if (truncated) output.lines.emplace_back("(log truncated)");
+    return output;
+}
+
+const char* browseLogs() {
+    namespace fs = std::filesystem;
+    const auto directory = logDirectory();
+    if (!fs::exists(directory)) return "No saved logs";
+    std::vector<std::pair<fs::file_time_type, fs::path>> logs;
+    for (const auto& entry : fs::directory_iterator(directory)) {
+        if (entry.path().extension() == ".log" && fs::is_regular_file(entry.symlink_status())) {
+            const auto filename = entry.path().filename().string();
+            if (std::any_of(filename.begin(), filename.end(),
+                            [](unsigned char ch) { return ch < 32 || ch >= 127; })) continue;
+            std::error_code error;
+            const auto time = entry.last_write_time(error);
+            if (!error) logs.emplace_back(time, entry.path());
+        }
+    }
+    if (logs.empty()) return "No saved logs";
+    std::sort(logs.rbegin(), logs.rend());
+
+    std::size_t selected = 0;
+    std::size_t first = 0;
+    const char* notice = nullptr;
+    for (;;) {
+        const auto size = terminalSize();
+        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 2));
+        first = std::min(first, selected);
+        if (selected - first >= visible) first = selected - visible + 1;
+        std::cout << "\033[H\033[2J" << (notice ? notice : "Saved logs") << '\n';
+        for (auto index = first; index < std::min(first + visible, logs.size()); ++index) {
+            const auto filename = logs[index].second.filename().string();
+            std::cout << (index == selected ? "\033[7m> " : "  ")
+                      << filename.substr(0, std::max(1, size.ws_col - 2)) << "\033[0m\n";
+        }
+        std::cout << "F/X Move Enter Open Esc Back" << std::flush;
+        const auto key = readKey();
+        notice = nullptr;
+        switch (key) {
+            case Key::Escape:
+            case Key::Quit: return nullptr;
+            case Key::Up: if (selected > 0) --selected; break;
+            case Key::Down: if (selected + 1 < logs.size()) ++selected; break;
+            case Key::Enter:
+                try {
+                    const auto& path = logs[selected].second;
+                    view(readLog(path), path.filename().c_str(), true);
+                } catch (const std::exception&) {
+                    notice = "Could not read log";
+                }
+                break;
             default: break;
         }
     }
@@ -408,7 +497,7 @@ int main() {
             std::cout << commands[index].text.substr(0, std::max(1, size.ws_col - 2))
                       << "\033[0m\n";
         }
-        std::cout << "F/X Move  A Add  E Edit\nEnter Run D Del T Time Q Quit" << std::flush;
+        std::cout << "F/X Move A Add E Edit L Logs\nEnter Run D Del T Time Q Quit" << std::flush;
         auto key = readKey(pending > 0 ? 50 : -1);
         while (pending > 0) {
             const auto result = waitpid(pending, nullptr, WNOHANG);
@@ -420,6 +509,13 @@ int main() {
         switch (key) {
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
+            case Key::Logs:
+                try {
+                    notice = browseLogs();
+                } catch (const std::exception&) {
+                    notice = "Could not open logs";
+                }
+                break;
             case Key::Add:
             case Key::Edit:
             case Key::Timeout: {
