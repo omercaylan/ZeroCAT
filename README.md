@@ -33,3 +33,8 @@ kullanıcının `/dev/EtherCAT0` erişimi yoksa izin hatasını gösterir.
 
 Çıktı komut bitince görünür. Komut çalışırken Esc iptal eder. Varsayılan
 zaman aşımı beş saniyedir. Bu süre dolduğunda mesajla birlikte listeye dönülür.
+
+Çıktı ekranında **S** ile sonucu kaydet. Log dosyaları varsayılan olarak
+`~/.local/share/cardputer-command-runner/logs/` dizinine yazılır.
+`XDG_DATA_HOME` ayarlıysa o dizin kullanılır. Log komutu, kayıt zamanını,
+çıkış kodunu, süreyi ve birleştirilmiş stdout/stderr çıktısını içerir.

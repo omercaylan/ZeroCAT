@@ -6,6 +6,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -114,7 +115,7 @@ private:
     termios original_{};
 };
 
-enum class Key { Up, Down, Enter, Escape, Add, Edit, Delete, Timeout, Quit, Other };
+enum class Key { Up, Down, Enter, Escape, Add, Edit, Delete, Timeout, Save, Quit, Other };
 
 int readByte(int delay) {
     pollfd input{STDIN_FILENO, POLLIN, 0};
@@ -137,6 +138,8 @@ Key readKey(int delay = -1) {
         case 'D': return Key::Delete;
         case 't':
         case 'T': return Key::Timeout;
+        case 's':
+        case 'S': return Key::Save;
         case 'f':
         case 'F': return Key::Up;
         case 'x':
@@ -288,8 +291,47 @@ Output execute(const Command& command, pid_t& pending) {
     return output;
 }
 
+void saveLog(const Output& output, const char* command) {
+    namespace fs = std::filesystem;
+    fs::path data;
+    if (const auto* xdg = std::getenv("XDG_DATA_HOME"); xdg && fs::path(xdg).is_absolute()) {
+        data = xdg;
+    } else if (const auto* home = std::getenv("HOME"); home && fs::path(home).is_absolute()) {
+        data = fs::path(home) / ".local/share";
+    } else {
+        throw std::runtime_error("No data directory");
+    }
+
+    const auto now = std::time(nullptr);
+    std::tm utc{};
+    char timestamp[32]{};
+    if (!gmtime_r(&now, &utc) || !std::strftime(timestamp, sizeof(timestamp), "%Y%m%dT%H%M%SZ", &utc)) {
+        throw std::runtime_error("Could not format log timestamp");
+    }
+    std::ostringstream log;
+    log << "Command: " << command << "\nSaved (UTC): " << timestamp
+        << "\nStatus: " << (output.code == 0 ? "success" : "failed")
+        << "\nExit code: " << output.code << "\nDuration: " << output.elapsed.count()
+        << " ms\n\nOutput (stdout and stderr):\n";
+    for (const auto& line : output.lines) log << line << '\n';
+    const auto contents = log.str();
+
+    const auto directory = data / "cardputer-command-runner/logs";
+    fs::create_directories(directory);
+    auto filename = (directory / (std::string(timestamp) + "-XXXXXX.log")).string();
+    const auto fd = mkstemps(filename.data(), 4);
+    if (fd == -1) throw std::runtime_error("Could not create log");
+    const auto written = write(fd, contents.data(), contents.size());
+    const auto closed = close(fd);
+    if (written != static_cast<ssize_t>(contents.size()) || closed == -1) {
+        unlink(filename.c_str());
+        throw std::runtime_error("Could not write log");
+    }
+}
+
 void view(const Output& output, const char* command) {
     std::size_t offset = 0;
+    const char* notice = nullptr;
     for (;;) {
         const auto size = terminalSize();
         const auto columns = size.ws_col;
@@ -310,10 +352,20 @@ void view(const Output& output, const char* command) {
         }
         std::cout << (output.code ? "\033[31m" : "\033[32m")
                   << "Exit " << output.code << "\033[0m  " << output.elapsed.count()
-                  << " ms\nF/X Scroll  Esc/Q Back" << std::flush;
-        switch (readKey()) {
+                  << " ms\n" << (notice ? notice : "F/X Scroll S Save Esc Back") << std::flush;
+        const auto key = readKey();
+        notice = nullptr;
+        switch (key) {
             case Key::Escape:
             case Key::Quit: return;
+            case Key::Save:
+                try {
+                    saveLog(output, command);
+                    notice = "Log saved";
+                } catch (const std::exception&) {
+                    notice = "Could not save log";
+                }
+                break;
             case Key::Up: if (offset > 0) --offset; break;
             case Key::Down: if (offset < maxOffset) ++offset; break;
             default: break;
