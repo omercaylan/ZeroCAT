@@ -116,7 +116,7 @@ private:
     termios original_{};
 };
 
-enum class Key { Up, Down, Enter, Escape, Add, Edit, Delete, Timeout, Save, Logs, Quit, Other };
+enum class Key { Up, Down, Enter, Escape, Add, Edit, Copy, Delete, Timeout, Save, Logs, Quit, Other };
 
 int readByte(int delay) {
     pollfd input{STDIN_FILENO, POLLIN, 0};
@@ -135,6 +135,8 @@ Key readKey(int delay = -1) {
         case 'A': return Key::Add;
         case 'e':
         case 'E': return Key::Edit;
+        case 'c':
+        case 'C': return Key::Copy;
         case 'd':
         case 'D': return Key::Delete;
         case 't':
@@ -521,7 +523,7 @@ int main() {
             std::cout << commands[index].text.substr(0, std::max(1, size.ws_col - 2))
                       << "\033[0m\n";
         }
-        std::cout << "F/X Move A Add E Edit L Logs\nEnter Run D Del T Time Q Quit" << std::flush;
+        std::cout << "F/X A Add E Edit C Copy L Logs\nEnter Run D Del T Time Q Quit" << std::flush;
         auto key = readKey(pending > 0 ? 50 : -1);
         while (pending > 0) {
             const auto result = waitpid(pending, nullptr, WNOHANG);
@@ -577,6 +579,23 @@ int main() {
                     notice = key == Key::Timeout ? "Timeout saved" : "Command saved";
                 } catch (const std::exception&) {
                     notice = key == Key::Timeout ? "Could not save timeout" : "Could not save command";
+                }
+                break;
+            }
+            case Key::Copy: {
+                if (!configReadable) {
+                    notice = "Cannot read commands.json";
+                    break;
+                }
+                try {
+                    auto updated = commands;
+                    updated.push_back(commands[selected]);
+                    saveCommands(updated);
+                    commands.swap(updated);
+                    selected = commands.size() - 1;
+                    notice = "Command copied";
+                } catch (const std::exception&) {
+                    notice = "Could not copy command";
                 }
                 break;
             }

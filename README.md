@@ -19,6 +19,9 @@ listeden seçip Enter'a bastığında çalışır. Liste varsayılan olarak
 `~/.config/cardputer-command-runner/commands.json` dosyasına kaydedilir.
 `XDG_CONFIG_HOME` ayarlıysa o dizin kullanılır.
 
+**C** ile seçili komutu ve zaman aşımını kopyala. Kopya listenin sonuna
+kaydedilir ve düzenlemek için seçili hale gelir.
+
 **D** ile seçili komut için silme onayını aç. Enter siler ve listeyi kaydeder,
 Esc listeye döner. Listede en az bir komut kalır.
 
