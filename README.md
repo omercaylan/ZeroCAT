@@ -1,7 +1,10 @@
-# Cardputer Command Runner
+# ZeroCAT
 
-İlk prototip Cardputer Zero'nun Linux konsolunda çalışır.
-Derlemek için nlohmann/json başlıkları gerekir (Debian paketi `nlohmann-json3-dev`).
+ZeroCAT is a command runner for the Cardputer Zero Linux console. It lets you run saved EtherCAT and Linux diagnostic commands from a keyboard menu and keep their output as local logs.
+
+## Build and run
+
+On Debian, install a C++17 compiler and the `nlohmann-json3-dev` package. From the project directory, run:
 
 ```sh
 mkdir -p build
@@ -9,39 +12,31 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic src/main.cpp -o build/cardputer-command-
 ./build/cardputer-command-runner
 ```
 
-Ok tuşlarıyla veya F (yukarı) ve X (aşağı) tuşlarıyla bir komut seç.
-Enter ile çalıştır. Çıktıda aynı tuşlarla kaydır. Esc komut listesine döner,
-Q listeden çıkar.
+## Command menu
 
-**A** ile komut ekle, **E** ile seçili komutu düzenle. Backspace son karakteri,
-Ctrl+U tüm satırı siler. Enter kaydeder, Esc formu kapatır. Komut ancak
-listeden seçip Enter'a bastığında çalışır. Liste varsayılan olarak
-`~/.config/cardputer-command-runner/commands.json` dosyasına kaydedilir.
-`XDG_CONFIG_HOME` ayarlıysa o dizin kullanılır.
+| Key | Action |
+| --- | --- |
+| **F / X** or **Up / Down** | Move through the list or scroll output |
+| **Enter** | Run the selected command |
+| **A / E** | Add a command or edit the selected one |
+| **C** | Copy the selected command and its timeout to the end of the list and select the copy |
+| **D** | Delete the selected command after confirmation |
+| **T** | Change the selected command's timeout in milliseconds |
+| **L** | Open the log archive |
+| **Q** | Quit from the main menu |
 
-**C** ile seçili komutu ve zaman aşımını kopyala. Kopya listenin sonuna
-kaydedilir ve düzenlemek için seçili hale gelir.
+In an editor, **Backspace** removes the last character and **Ctrl+U** clears the field. **Enter** saves and **Esc** cancels. The command list must contain at least one entry.
 
-**D** ile seçili komut için silme onayını aç. Enter siler ve listeyi kaydeder,
-Esc listeye döner. Listede en az bir komut kalır.
+The default timeout is five seconds. For a ten-second timeout, enter `10000`. **Esc** cancels a running command. When a timeout expires, ZeroCAT shows a message and returns to the list.
 
-**T** ile seçili komutun zaman aşımını milisaniye olarak ayarla. Örneğin
-`10000` 10 saniyedir. Enter kaydeder, Esc değişikliği iptal eder.
+Commands run through `/bin/sh -c` with the current user's permissions. Shell quoting, pipes, and redirection work. Commands run without interactive keyboard input. EtherCAT commands such as `ethercat master` require a working IgH EtherCAT Master installation and access to `/dev/EtherCAT0`.
 
-Özel komutlar `/bin/sh -c` ile çalışır. Borular, tırnaklama ve yönlendirmeler
-kabuk kurallarına tabidir. Etkileşimli komutlara klavyeden girdi iletilmez.
+The command list is saved in `~/.config/cardputer-command-runner/commands.json`. Set `XDG_CONFIG_HOME` to an absolute path to use a different configuration directory.
 
-Komutlar oturum kullanıcısının yetkileriyle çalışır. `ethercat master` çıktısı,
-kullanıcının `/dev/EtherCAT0` erişimi yoksa izin hatasını gösterir.
+## Save and browse logs
 
-Çıktı komut bitince görünür. Komut çalışırken Esc iptal eder. Varsayılan
-zaman aşımı beş saniyedir. Bu süre dolduğunda mesajla birlikte listeye dönülür.
+Press **S** on the output screen to save the result. Each log includes the command, save time in UTC, status, exit code, duration, and combined standard output and standard error.
 
-Çıktı ekranında **S** ile sonucu kaydet. Log dosyaları varsayılan olarak
-`~/.local/share/cardputer-command-runner/logs/` dizinine yazılır.
-`XDG_DATA_HOME` ayarlıysa o dizin kullanılır. Log komutu, kayıt zamanını,
-çıkış kodunu, süreyi ve birleştirilmiş stdout/stderr çıktısını içerir.
+Logs are stored in `~/.local/share/cardputer-command-runner/logs/` by default. Set `XDG_DATA_HOME` to an absolute path to use a different data directory.
 
-Ana menüde **L** ile kayıtlı logları aç. En yeni dosyalar üstte görünür.
-**F/X** ile bir dosya seç, Enter ile aç ve Esc ile geri dön.
-Arşivde **D** silme onayını açar. Enter seçili logu siler, Esc vazgeçer.
+From the main menu, press **L** to see saved logs, newest first. Select a log with **F/X** and press **Enter** to read it. **Esc** goes back. To delete a log, press **D** in the archive and confirm with **Enter** or cancel with **Esc**.
