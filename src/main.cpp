@@ -409,6 +409,16 @@ Output readLog(const std::filesystem::path& path) {
     return output;
 }
 
+bool confirmDelete(const char* prompt, std::string_view name, std::size_t width) {
+    std::cout << "\033[H\033[2J" << prompt << '\n' << name.substr(0, width)
+              << "\nEnter Delete  Esc Back" << std::flush;
+    for (;;) {
+        const auto key = readKey();
+        if (key == Key::Enter) return true;
+        if (key == Key::Escape || key == Key::Quit) return false;
+    }
+}
+
 const char* browseLogs() {
     namespace fs = std::filesystem;
     const auto directory = logDirectory();
@@ -432,7 +442,7 @@ const char* browseLogs() {
     const char* notice = nullptr;
     for (;;) {
         const auto size = terminalSize();
-        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 2));
+        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 3));
         first = std::min(first, selected);
         if (selected - first >= visible) first = selected - visible + 1;
         std::cout << "\033[H\033[2J" << (notice ? notice : "Saved logs") << '\n';
@@ -441,7 +451,7 @@ const char* browseLogs() {
             std::cout << (index == selected ? "\033[7m> " : "  ")
                       << filename.substr(0, std::max(1, size.ws_col - 2)) << "\033[0m\n";
         }
-        std::cout << "F/X Move Enter Open Esc Back" << std::flush;
+        std::cout << "F/X Move Enter Open D Del\nEsc Back" << std::flush;
         const auto key = readKey();
         notice = nullptr;
         switch (key) {
@@ -449,6 +459,20 @@ const char* browseLogs() {
             case Key::Quit: return nullptr;
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < logs.size()) ++selected; break;
+            case Key::Delete: {
+                const auto& path = logs[selected].second;
+                if (!confirmDelete("Delete log?", path.filename().string(), size.ws_col)) break;
+                const auto removed = unlink(path.c_str()) == 0;
+                if (!removed && errno != ENOENT) {
+                    notice = "Could not delete log";
+                    break;
+                }
+                logs.erase(logs.begin() + selected);
+                notice = removed ? "Log deleted" : "Log already missing";
+                if (logs.empty()) return notice;
+                selected = std::min(selected, logs.size() - 1);
+                break;
+            }
             case Key::Enter:
                 try {
                     const auto& path = logs[selected].second;
@@ -565,15 +589,7 @@ int main() {
                     notice = "Keep at least one command";
                     break;
                 }
-                std::cout << "\033[H\033[2JDelete command?\n"
-                          << commands[selected].text.substr(0, size.ws_col)
-                          << "\nEnter Delete  Esc Back" << std::flush;
-                auto confirmation = readKey();
-                while (confirmation != Key::Enter && confirmation != Key::Escape &&
-                       confirmation != Key::Quit) {
-                    confirmation = readKey();
-                }
-                if (confirmation != Key::Enter) break;
+                if (!confirmDelete("Delete command?", commands[selected].text, size.ws_col)) break;
                 try {
                     auto updated = commands;
                     updated.erase(updated.begin() + selected);

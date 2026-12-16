@@ -41,3 +41,4 @@ zaman aşımı beş saniyedir. Bu süre dolduğunda mesajla birlikte listeye dö
 
 Ana menüde **L** ile kayıtlı logları aç. En yeni dosyalar üstte görünür.
 **F/X** ile bir dosya seç, Enter ile aç ve Esc ile geri dön.
+Arşivde **D** silme onayını açar. Enter seçili logu siler, Esc vazgeçer.
