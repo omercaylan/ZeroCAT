@@ -20,6 +20,7 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic src/main.cpp -o build/cardputer-command-
 | **Enter** | Run the selected command |
 | **A / E** | Add a command or edit the selected one |
 | **C** | Copy the selected command and its timeout to the end of the list and select the copy |
+| **U / I** | Move the selected command up or down and save the new order |
 | **D** | Delete the selected command after confirmation |
 | **T** | Change the selected command's timeout in milliseconds |
 | **L** | Open the log archive |

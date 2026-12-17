@@ -116,7 +116,9 @@ private:
     termios original_{};
 };
 
-enum class Key { Up, Down, Enter, Escape, Add, Edit, Copy, Delete, Timeout, Save, Logs, Quit, Other };
+enum class Key {
+    Up, Down, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown, Timeout, Save, Logs, Quit, Other
+};
 
 int readByte(int delay) {
     pollfd input{STDIN_FILENO, POLLIN, 0};
@@ -137,6 +139,10 @@ Key readKey(int delay = -1) {
         case 'E': return Key::Edit;
         case 'c':
         case 'C': return Key::Copy;
+        case 'u':
+        case 'U': return Key::MoveUp;
+        case 'i':
+        case 'I': return Key::MoveDown;
         case 'd':
         case 'D': return Key::Delete;
         case 't':
@@ -511,7 +517,7 @@ int main() {
         for (const auto* command : defaults) commands.push_back({command});
     for (;;) {
         const auto size = terminalSize();
-        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 3));
+        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 4));
         first = std::min(first, selected);
         if (selected - first >= visible) first = selected - visible + 1;
         first = std::min(first, commands.size() - std::min(visible, commands.size()));
@@ -523,7 +529,8 @@ int main() {
             std::cout << commands[index].text.substr(0, std::max(1, size.ws_col - 2))
                       << "\033[0m\n";
         }
-        std::cout << "F/X A Add E Edit C Copy L Logs\nEnter Run D Del T Time Q Quit" << std::flush;
+        std::cout << "F/X Select U/I Reorder\nA Add E Edit C Copy D Del\nEnter Run T Time L Logs Q Quit"
+                  << std::flush;
         auto key = readKey(pending > 0 ? 50 : -1);
         while (pending > 0) {
             const auto result = waitpid(pending, nullptr, WNOHANG);
@@ -579,6 +586,27 @@ int main() {
                     notice = key == Key::Timeout ? "Timeout saved" : "Command saved";
                 } catch (const std::exception&) {
                     notice = key == Key::Timeout ? "Could not save timeout" : "Could not save command";
+                }
+                break;
+            }
+            case Key::MoveUp:
+            case Key::MoveDown: {
+                if (!configReadable) {
+                    notice = "Cannot read commands.json";
+                    break;
+                }
+                const bool movingUp = key == Key::MoveUp;
+                if (movingUp ? selected == 0 : selected + 1 == commands.size()) break;
+                const auto destination = movingUp ? selected - 1 : selected + 1;
+                try {
+                    auto updated = commands;
+                    std::swap(updated[selected], updated[destination]);
+                    saveCommands(updated);
+                    commands.swap(updated);
+                    selected = destination;
+                    notice = "Command moved";
+                } catch (const std::exception&) {
+                    notice = "Could not move command";
                 }
                 break;
             }
