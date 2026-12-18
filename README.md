@@ -38,6 +38,9 @@ The command list is saved in `~/.config/cardputer-command-runner/commands.json`.
 
 In command output and saved logs, use **F/X** for vertical scrolling and
 **Z/C** (or the left/right arrow keys) for horizontal scrolling.
+The output header shows the selected command, exit status, duration, and
+visible line range. When a line extends beyond the screen, `C` followed by
+a number indicates the first visible column.
 
 Press **S** on the output screen to save the result. Each log includes the command, save time in UTC, status, exit code, duration, and combined standard output and standard error.
 

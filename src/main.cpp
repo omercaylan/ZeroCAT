@@ -359,26 +359,37 @@ void view(const Output& output, const char* title, bool savedLog = false) {
     for (;;) {
         const auto size = terminalSize();
         const auto columns = size.ws_col;
-        const auto rows = std::max(1, size.ws_row - (savedLog ? 2 : 3));
+        const auto rows = std::max(1, size.ws_row - 3);
         const auto maxOffset = output.lines.size() > static_cast<std::size_t>(rows)
                                    ? output.lines.size() - rows : 0;
         const auto maxColumn = longestLine > columns ? longestLine - columns : 0;
         offset = std::min(offset, maxOffset);
         column = std::min(column, maxColumn);
-        std::cout << "\033[H\033[2J\033[36m" << std::string_view(title).substr(0, columns)
-                  << "\033[0m\n";
-        for (auto index = offset; index < std::min(offset + rows, output.lines.size()); ++index) {
-            const auto& line = output.lines[index];
-            if (column < line.size()) std::cout << line.substr(column, columns);
+        const auto titleText = std::string_view(title).substr(0, columns);
+        std::cout << "\033[H\033[2J\033[1;30;46m" << titleText
+                  << std::string(columns - titleText.size(), ' ') << "\033[0m\n";
+
+        const auto end = std::min(offset + rows, output.lines.size());
+        std::ostringstream status;
+        if (!savedLog) {
+            status << (output.code == 0 ? "OK " : "ERR ") << "Exit " << output.code
+                   << " " << output.elapsed.count() << "ms ";
+        }
+        status << (end == 0 ? 0 : offset + 1) << '-' << end << '/' << output.lines.size();
+        if (maxColumn > 0) status << " C" << column + 1;
+        std::cout << (savedLog || output.code == 0 ? "\033[36m" : "\033[31m")
+                  << status.str().substr(0, columns) << "\033[0m\n";
+
+        for (auto index = offset; index < offset + rows; ++index) {
+            if (index < end && column < output.lines[index].size()) {
+                std::cout << output.lines[index].substr(column, columns);
+            }
             std::cout << '\n';
         }
-        if (!savedLog) {
-            std::cout << (output.code ? "\033[31m" : "\033[32m")
-                      << "Exit " << output.code << "\033[0m  " << output.elapsed.count()
-                      << " ms\n";
-        }
-        std::cout << (notice ? notice : savedLog ? "F/X Z/C Scroll Esc Back"
-                                                : "F/X Z/C Scroll S Save Esc Back") << std::flush;
+        const auto footer = notice ? notice : savedLog ? "F/X Z/C Scroll Esc Back"
+                                                       : "F/X Z/C Scroll S Save Esc Back";
+        std::cout << "\033[7m" << std::string_view(footer).substr(0, columns)
+                  << "\033[0m" << std::flush;
         const auto key = readKey();
         notice = nullptr;
         switch (key) {
