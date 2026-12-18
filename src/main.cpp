@@ -117,7 +117,8 @@ private:
 };
 
 enum class Key {
-    Up, Down, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown, Timeout, Save, Logs, Quit, Other
+    Up, Down, Left, Right, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown,
+    Timeout, Save, Logs, Quit, Other
 };
 
 int readByte(int delay) {
@@ -139,6 +140,8 @@ Key readKey(int delay = -1) {
         case 'E': return Key::Edit;
         case 'c':
         case 'C': return Key::Copy;
+        case 'z':
+        case 'Z': return Key::Left;
         case 'u':
         case 'U': return Key::MoveUp;
         case 'i':
@@ -168,6 +171,8 @@ Key readKey(int delay = -1) {
             const auto direction = readByte(50);
             if (direction == 'A') return Key::Up;
             if (direction == 'B') return Key::Down;
+            if (direction == 'C') return Key::Right;
+            if (direction == 'D') return Key::Left;
             return Key::Other;
         }
         default: return Key::Other;
@@ -347,33 +352,33 @@ void saveLog(const Output& output, const char* command) {
 
 void view(const Output& output, const char* title, bool savedLog = false) {
     std::size_t offset = 0;
+    std::size_t column = 0;
+    std::size_t longestLine = 0;
+    for (const auto& line : output.lines) longestLine = std::max(longestLine, line.size());
     const char* notice = nullptr;
     for (;;) {
         const auto size = terminalSize();
         const auto columns = size.ws_col;
         const auto rows = std::max(1, size.ws_row - (savedLog ? 2 : 3));
-        std::vector<std::string> wrapped;
-        for (const auto& line : output.lines) {
-            if (line.empty()) wrapped.emplace_back();
-            for (std::size_t start = 0; start < line.size(); start += columns) {
-                wrapped.push_back(line.substr(start, columns));
-            }
-        }
-        const auto maxOffset = wrapped.size() > static_cast<std::size_t>(rows)
-                                   ? wrapped.size() - rows : 0;
+        const auto maxOffset = output.lines.size() > static_cast<std::size_t>(rows)
+                                   ? output.lines.size() - rows : 0;
+        const auto maxColumn = longestLine > columns ? longestLine - columns : 0;
         offset = std::min(offset, maxOffset);
+        column = std::min(column, maxColumn);
         std::cout << "\033[H\033[2J\033[36m" << std::string_view(title).substr(0, columns)
                   << "\033[0m\n";
-        for (auto index = offset; index < std::min(offset + rows, wrapped.size()); ++index) {
-            std::cout << wrapped[index] << '\n';
+        for (auto index = offset; index < std::min(offset + rows, output.lines.size()); ++index) {
+            const auto& line = output.lines[index];
+            if (column < line.size()) std::cout << line.substr(column, columns);
+            std::cout << '\n';
         }
         if (!savedLog) {
             std::cout << (output.code ? "\033[31m" : "\033[32m")
                       << "Exit " << output.code << "\033[0m  " << output.elapsed.count()
                       << " ms\n";
         }
-        std::cout << (notice ? notice : savedLog ? "F/X Scroll Esc Back"
-                                                : "F/X Scroll S Save Esc Back") << std::flush;
+        std::cout << (notice ? notice : savedLog ? "F/X Z/C Scroll Esc Back"
+                                                : "F/X Z/C Scroll S Save Esc Back") << std::flush;
         const auto key = readKey();
         notice = nullptr;
         switch (key) {
@@ -390,6 +395,9 @@ void view(const Output& output, const char* title, bool savedLog = false) {
                 break;
             case Key::Up: if (offset > 0) --offset; break;
             case Key::Down: if (offset < maxOffset) ++offset; break;
+            case Key::Left: column -= std::min(column, std::size_t{8}); break;
+            case Key::Copy:
+            case Key::Right: column = std::min(column + 8, maxColumn); break;
             default: break;
         }
     }

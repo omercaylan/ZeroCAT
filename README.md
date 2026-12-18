@@ -36,6 +36,9 @@ The command list is saved in `~/.config/cardputer-command-runner/commands.json`.
 
 ## Save and browse logs
 
+In command output and saved logs, use **F/X** for vertical scrolling and
+**Z/C** (or the left/right arrow keys) for horizontal scrolling.
+
 Press **S** on the output screen to save the result. Each log includes the command, save time in UTC, status, exit code, duration, and combined standard output and standard error.
 
 Logs are stored in `~/.local/share/cardputer-command-runner/logs/` by default. Set `XDG_DATA_HOME` to an absolute path to use a different data directory.
