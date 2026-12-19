@@ -118,7 +118,7 @@ private:
 
 enum class Key {
     Up, Down, Left, Right, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown,
-    Timeout, Save, Logs, Quit, Other
+    Timeout, Save, Logs, Search, Quit, Other
 };
 
 int readByte(int delay) {
@@ -154,6 +154,8 @@ Key readKey(int delay = -1) {
         case 'S': return Key::Save;
         case 'l':
         case 'L': return Key::Logs;
+        case 'b':
+        case 'B': return Key::Search;
         case 'f':
         case 'F': return Key::Up;
         case 'x':
@@ -179,12 +181,12 @@ Key readKey(int delay = -1) {
     }
 }
 
-std::string editField(const char* title, std::string text) {
+std::string editField(const char* title, std::string text, const char* action = "Save") {
     for (;;) {
         const auto width = static_cast<std::size_t>(std::max(1, terminalSize().ws_col - 2));
         const auto offset = text.size() >= width ? text.size() - width + 1 : 0;
         std::cout << "\033[H\033[2J" << title << "\n> " << text.substr(offset)
-                  << "\nEnter Save  Esc Back\nCtrl+U Clear" << std::flush;
+                  << "\nEnter " << action << "  Esc Back\nCtrl+U Clear" << std::flush;
         const auto byte = readByte(-1);
         if (byte == '\r' || byte == '\n') {
             const auto first = text.find_first_not_of(' ');
@@ -197,6 +199,51 @@ std::string editField(const char* title, std::string text) {
             if (!text.empty()) text.pop_back();
         } else if (byte >= 32 && byte < 127 && text.size() < 1024) {
             text.push_back(static_cast<char>(byte));
+        }
+    }
+}
+
+const char* searchCommands(const std::vector<Command>& commands, std::size_t& selected) {
+    const auto query = editField("Search commands", {}, "Find");
+    if (query.empty()) return nullptr;
+
+    std::vector<std::size_t> matches;
+    for (std::size_t index = 0; index < commands.size(); ++index) {
+        if (commands[index].text.find(query) != std::string::npos) matches.push_back(index);
+    }
+    if (matches.empty()) return "No matching commands";
+
+    std::size_t result = 0;
+    std::size_t first = 0;
+    for (;;) {
+        const auto size = terminalSize();
+        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 3));
+        const auto columns = static_cast<std::size_t>(size.ws_col);
+        first = std::min(first, result);
+        if (result - first >= visible) first = result - visible + 1;
+        const auto header = "Matches " + std::to_string(result + 1) + "/" + std::to_string(matches.size());
+        std::cout << "\033[H\033[2J\033[1;30;46m" << header.substr(0, columns)
+                  << "\033[0m\n";
+        for (auto index = first; index < first + visible; ++index) {
+            if (index < matches.size()) {
+                std::string row = result == index ? "> " : "  ";
+                row += commands[matches[index]].text;
+                row.resize(columns, ' ');
+                if (result == index) std::cout << "\033[1;30;46m";
+                std::cout << row << "\033[0m";
+            }
+            std::cout << '\n';
+        }
+        std::cout << "\033[7mF/X Select Enter Choose\033[0m\n\033[7mEsc Back\033[0m" << std::flush;
+        switch (readKey()) {
+            case Key::Up: if (result > 0) --result; break;
+            case Key::Down: if (result + 1 < matches.size()) ++result; break;
+            case Key::Enter:
+                selected = matches[result];
+                return nullptr;
+            case Key::Escape:
+            case Key::Quit: return nullptr;
+            default: break;
         }
     }
 }
@@ -562,7 +609,7 @@ int main() {
             }
             std::cout << '\n';
         }
-        std::cout << "\033[7m" << std::string_view("F/X Select U/I Reorder").substr(0, columns)
+        std::cout << "\033[7m" << std::string_view("F/X Select U/I Move B Search").substr(0, columns)
                   << "\033[0m\n\033[7m" << std::string_view("A Add E Edit C Copy D Del").substr(0, columns)
                   << "\033[0m\n\033[7m" << std::string_view("Enter Run T Time L Logs Q Quit").substr(0, columns)
                   << "\033[0m" << std::flush;
@@ -577,6 +624,9 @@ int main() {
         switch (key) {
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
+            case Key::Search:
+                notice = searchCommands(commands, selected);
+                break;
             case Key::Logs:
                 try {
                     notice = browseLogs();

@@ -24,6 +24,7 @@ status line shows its timeout or the latest action result.
 | **A / E** | Add a command or edit the selected one |
 | **C** | Copy the selected command and its timeout to the end of the list and select the copy |
 | **U / I** | Move the selected command up or down and save the new order |
+| **B** | Search commands by text, select a match, and return to it in the main menu |
 | **D** | Delete the selected command after confirmation |
 | **T** | Change the selected command's timeout in milliseconds |
 | **L** | Open the log archive |
