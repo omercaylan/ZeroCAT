@@ -536,20 +536,36 @@ int main() {
         for (const auto* command : defaults) commands.push_back({command});
     for (;;) {
         const auto size = terminalSize();
-        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 4));
+        const auto columns = static_cast<std::size_t>(size.ws_col);
+        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 5));
         first = std::min(first, selected);
         if (selected - first >= visible) first = selected - visible + 1;
         first = std::min(first, commands.size() - std::min(visible, commands.size()));
-        std::cout << "\033[H\033[2J\033[36m" << (notice ? notice : "Command Runner")
-                  << "\033[0m\n";
-        for (auto index = first; index < std::min(first + visible, commands.size()); ++index) {
-            if (selected == index) std::cout << "\033[7m> ";
-            else std::cout << "  ";
-            std::cout << commands[index].text.substr(0, std::max(1, size.ws_col - 2))
-                      << "\033[0m\n";
+        const auto count = std::to_string(selected + 1) + "/" + std::to_string(commands.size());
+        std::string header = "ZeroCAT";
+        if (header.size() + count.size() < columns) {
+            header.append(columns - header.size() - count.size(), ' ');
+            header += count;
         }
-        std::cout << "F/X Select U/I Reorder\nA Add E Edit C Copy D Del\nEnter Run T Time L Logs Q Quit"
-                  << std::flush;
+        header.resize(columns, ' ');
+        std::cout << "\033[H\033[2J\033[1;30;46m" << header << "\033[0m\n";
+        const auto status = notice ? std::string(notice)
+                                   : "Timeout " + std::to_string(commands[selected].timeoutMs) + " ms";
+        std::cout << "\033[36m" << status.substr(0, columns) << "\033[0m\n";
+        for (auto index = first; index < first + visible; ++index) {
+            if (index < commands.size()) {
+                std::string row = selected == index ? "> " : "  ";
+                row += commands[index].text;
+                row.resize(columns, ' ');
+                if (selected == index) std::cout << "\033[1;30;46m";
+                std::cout << row << "\033[0m";
+            }
+            std::cout << '\n';
+        }
+        std::cout << "\033[7m" << std::string_view("F/X Select U/I Reorder").substr(0, columns)
+                  << "\033[0m\n\033[7m" << std::string_view("A Add E Edit C Copy D Del").substr(0, columns)
+                  << "\033[0m\n\033[7m" << std::string_view("Enter Run T Time L Logs Q Quit").substr(0, columns)
+                  << "\033[0m" << std::flush;
         auto key = readKey(pending > 0 ? 50 : -1);
         while (pending > 0) {
             const auto result = waitpid(pending, nullptr, WNOHANG);

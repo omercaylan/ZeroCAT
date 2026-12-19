@@ -14,6 +14,9 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic src/main.cpp -o build/cardputer-command-
 
 ## Command menu
 
+The header displays the selected command's position and the list size. The
+status line shows its timeout or the latest action result.
+
 | Key | Action |
 | --- | --- |
 | **F / X** or **Up / Down** | Move through the list or scroll output |
