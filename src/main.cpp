@@ -33,8 +33,10 @@ constexpr std::array defaults{
 struct Command {
     std::string text;
     int timeoutMs = 5000;
+    std::string category = "General";
 };
 constexpr int maxTimeoutMs = 3600000;
+constexpr std::size_t maxCategoryLength = 24;
 
 std::filesystem::path configFile() {
     namespace fs = std::filesystem;
@@ -55,12 +57,15 @@ std::vector<Command> loadCommands() {
     std::vector<Command> commands;
     for (const auto& entry : entries) {
         auto text = entry.at("command").get<std::string>();
+        auto category = entry.value("category", std::string("General"));
         const auto& timeout = entry.at("timeout_ms");
         if (text.empty() || text.size() > 1024 ||
             std::any_of(text.begin(), text.end(), [](unsigned char ch) { return ch < 32 || ch == 127; }) ||
-            !timeout.is_number_integer() || timeout < 1 || timeout > maxTimeoutMs)
+            !timeout.is_number_integer() || timeout < 1 || timeout > maxTimeoutMs ||
+            category.empty() || category.size() > maxCategoryLength ||
+            std::any_of(category.begin(), category.end(), [](unsigned char ch) { return ch < 32 || ch >= 127; }))
             throw std::runtime_error("Invalid command or timeout");
-        commands.push_back({std::move(text), timeout.get<int>()});
+        commands.push_back({std::move(text), timeout.get<int>(), std::move(category)});
     }
     return commands;
 }
@@ -68,7 +73,8 @@ std::vector<Command> loadCommands() {
 void saveCommands(const std::vector<Command>& commands) {
     auto entries = nlohmann::json::array();
     for (const auto& command : commands)
-        entries.push_back({{"command", command.text}, {"timeout_ms", command.timeoutMs}});
+        entries.push_back({{"command", command.text}, {"timeout_ms", command.timeoutMs},
+                           {"category", command.category}});
     const auto contents = nlohmann::json{{"commands", entries}}.dump(2) + "\n";
     const auto path = configFile();
     std::filesystem::create_directories(path.parent_path());
@@ -118,7 +124,7 @@ private:
 
 enum class Key {
     Up, Down, Left, Right, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown,
-    Timeout, Save, Logs, Search, Quit, Other
+    Timeout, Save, Logs, Search, Category, Quit, Other
 };
 
 int readByte(int delay) {
@@ -156,6 +162,8 @@ Key readKey(int delay = -1) {
         case 'L': return Key::Logs;
         case 'b':
         case 'B': return Key::Search;
+        case 'g':
+        case 'G': return Key::Category;
         case 'f':
         case 'F': return Key::Up;
         case 'x':
@@ -209,7 +217,8 @@ const char* searchCommands(const std::vector<Command>& commands, std::size_t& se
 
     std::vector<std::size_t> matches;
     for (std::size_t index = 0; index < commands.size(); ++index) {
-        if (commands[index].text.find(query) != std::string::npos) matches.push_back(index);
+        if (commands[index].text.find(query) != std::string::npos ||
+            commands[index].category.find(query) != std::string::npos) matches.push_back(index);
     }
     if (matches.empty()) return "No matching commands";
 
@@ -597,7 +606,8 @@ int main() {
         header.resize(columns, ' ');
         std::cout << "\033[H\033[2J\033[1;30;46m" << header << "\033[0m\n";
         const auto status = notice ? std::string(notice)
-                                   : "Timeout " + std::to_string(commands[selected].timeoutMs) + " ms";
+                                   : std::to_string(commands[selected].timeoutMs) + " ms | " +
+                                     commands[selected].category;
         std::cout << "\033[36m" << status.substr(0, columns) << "\033[0m\n";
         for (auto index = first; index < first + visible; ++index) {
             if (index < commands.size()) {
@@ -610,7 +620,7 @@ int main() {
             std::cout << '\n';
         }
         std::cout << "\033[7m" << std::string_view("F/X Select U/I Move B Search").substr(0, columns)
-                  << "\033[0m\n\033[7m" << std::string_view("A Add E Edit C Copy D Del").substr(0, columns)
+                  << "\033[0m\n\033[7m" << std::string_view("A Add E Edit C Copy D Del G Grp").substr(0, columns)
                   << "\033[0m\n\033[7m" << std::string_view("Enter Run T Time L Logs Q Quit").substr(0, columns)
                   << "\033[0m" << std::flush;
         auto key = readKey(pending > 0 ? 50 : -1);
@@ -636,6 +646,7 @@ int main() {
                 break;
             case Key::Add:
             case Key::Edit:
+            case Key::Category:
             case Key::Timeout: {
                 if (!configReadable) {
                     notice = "Cannot read commands.json";
@@ -645,11 +656,16 @@ int main() {
                 switch (key) {
                     case Key::Add: text = editField("Add command", {}); break;
                     case Key::Edit: text = editField("Edit command", commands[selected].text); break;
+                    case Key::Category: text = editField("Category", commands[selected].category); break;
                     default:
                         text = editField("Timeout (ms)", std::to_string(commands[selected].timeoutMs));
                         break;
                 }
                 if (text.empty()) break;
+                if (key == Key::Category && text.size() > maxCategoryLength) {
+                    notice = "Category max 24 characters";
+                    break;
+                }
                 int timeoutMs = 0;
                 if (key == Key::Timeout) {
                     const auto end = text.data() + text.size();
@@ -663,12 +679,14 @@ int main() {
                 try {
                     auto updated = commands;
                     if (key == Key::Timeout) updated[selected].timeoutMs = timeoutMs;
+                    else if (key == Key::Category) updated[selected].category = std::move(text);
                     else if (key == Key::Edit) updated[selected].text = std::move(text);
                     else updated.push_back({std::move(text)});
                     saveCommands(updated);
                     commands.swap(updated);
                     if (key == Key::Add) selected = commands.size() - 1;
-                    notice = key == Key::Timeout ? "Timeout saved" : "Command saved";
+                    notice = key == Key::Timeout ? "Timeout saved" :
+                             key == Key::Category ? "Category saved" : "Command saved";
                 } catch (const std::exception&) {
                     notice = key == Key::Timeout ? "Could not save timeout" : "Could not save command";
                 }

@@ -15,7 +15,7 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic src/main.cpp -o build/cardputer-command-
 ## Command menu
 
 The header displays the selected command's position and the list size. The
-status line shows its timeout or the latest action result.
+status line shows its timeout and category or the latest action result.
 
 | Key | Action |
 | --- | --- |
@@ -24,7 +24,8 @@ status line shows its timeout or the latest action result.
 | **A / E** | Add a command or edit the selected one |
 | **C** | Copy the selected command and its timeout to the end of the list and select the copy |
 | **U / I** | Move the selected command up or down and save the new order |
-| **B** | Search commands by text, select a match, and return to it in the main menu |
+| **B** | Search commands by text or category, select a match, and return to it in the main menu |
+| **G** | Assign a category to the selected command (up to 24 characters) |
 | **D** | Delete the selected command after confirmation |
 | **T** | Change the selected command's timeout in milliseconds |
 | **L** | Open the log archive |
