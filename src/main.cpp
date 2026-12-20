@@ -98,6 +98,18 @@ winsize terminalSize() {
     return size;
 }
 
+enum class EthernetLink { Up, Down, Unknown };
+
+EthernetLink ethernetLink(const std::filesystem::path& carrier = "/sys/class/net/eth0/carrier") {
+    std::ifstream input(carrier);
+    int value;
+    if (input >> value) {
+        if (value == 1) return EthernetLink::Up;
+        if (value == 0) return EthernetLink::Down;
+    }
+    return EthernetLink::Unknown;
+}
+
 class Terminal {
 public:
     Terminal() {
@@ -590,6 +602,8 @@ int main() {
     }
     if (commands.empty())
         for (const auto* command : defaults) commands.push_back({command});
+    auto link = ethernetLink();
+    auto refreshAt = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     for (;;) {
         const auto size = terminalSize();
         const auto columns = static_cast<std::size_t>(size.ws_col);
@@ -598,7 +612,12 @@ int main() {
         if (selected - first >= visible) first = selected - visible + 1;
         first = std::min(first, commands.size() - std::min(visible, commands.size()));
         const auto count = std::to_string(selected + 1) + "/" + std::to_string(commands.size());
-        std::string header = "ZeroCAT";
+        std::string header = "ZeroCAT ";
+        switch (link) {
+            case EthernetLink::Up: header += "ETH UP"; break;
+            case EthernetLink::Down: header += "ETH DOWN"; break;
+            case EthernetLink::Unknown: header += "ETH ?"; break;
+        }
         if (header.size() + count.size() < columns) {
             header.append(columns - header.size() - count.size(), ' ');
             header += count;
@@ -623,13 +642,23 @@ int main() {
                   << "\033[0m\n\033[7m" << std::string_view("A Add E Edit C Copy D Del G Grp").substr(0, columns)
                   << "\033[0m\n\033[7m" << std::string_view("Enter Run T Time L Logs Q Quit").substr(0, columns)
                   << "\033[0m" << std::flush;
-        auto key = readKey(pending > 0 ? 50 : -1);
-        while (pending > 0) {
-            const auto result = waitpid(pending, nullptr, WNOHANG);
-            if (result == pending || (result == -1 && errno == ECHILD)) pending = -1;
-            if (key != Key::Other) break;
-            key = readKey(pending > 0 ? 50 : -1);
+        Key key = Key::Other;
+        bool linkChanged = false;
+        while (key == Key::Other && !linkChanged) {
+            key = readKey(pending > 0 ? 50 : 1000);
+            if (pending > 0) {
+                const auto result = waitpid(pending, nullptr, WNOHANG);
+                if (result == pending || (result == -1 && errno == ECHILD)) pending = -1;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= refreshAt) {
+                const auto nextLink = ethernetLink();
+                linkChanged = nextLink != link;
+                link = nextLink;
+                refreshAt = now + std::chrono::seconds(1);
+            }
         }
+        if (key == Key::Other) continue;
         notice = nullptr;
         switch (key) {
             case Key::Up: if (selected > 0) --selected; break;

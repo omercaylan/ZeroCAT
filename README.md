@@ -16,6 +16,9 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic src/main.cpp -o build/cardputer-command-
 
 The header displays the selected command's position and the list size. The
 status line shows its timeout and category or the latest action result.
+The header also shows the physical Ethernet carrier state for `eth0` as
+`ETH UP`, `ETH DOWN`, or `ETH ?` when unavailable. It refreshes while
+the main menu is open.
 
 | Key | Action |
 | --- | --- |
