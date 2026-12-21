@@ -110,6 +110,17 @@ EthernetLink ethernetLink(const std::filesystem::path& carrier = "/sys/class/net
     return EthernetLink::Unknown;
 }
 
+std::string localClock() {
+    const auto now = std::time(nullptr);
+    std::tm local{};
+    char timeText[6]{};
+    if (!localtime_r(&now, &local) ||
+        !std::strftime(timeText, sizeof(timeText), "%H:%M", &local)) {
+        return "--:--";
+    }
+    return timeText;
+}
+
 class Terminal {
 public:
     Terminal() {
@@ -603,6 +614,7 @@ int main() {
     if (commands.empty())
         for (const auto* command : defaults) commands.push_back({command});
     auto link = ethernetLink();
+    auto clock = localClock();
     auto refreshAt = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     for (;;) {
         const auto size = terminalSize();
@@ -617,6 +629,9 @@ int main() {
             case EthernetLink::Up: header += "ETH UP"; break;
             case EthernetLink::Down: header += "ETH DOWN"; break;
             case EthernetLink::Unknown: header += "ETH ?"; break;
+        }
+        if (header.size() + clock.size() + count.size() + 2 <= columns) {
+            header += " " + clock;
         }
         if (header.size() + count.size() < columns) {
             header.append(columns - header.size() - count.size(), ' ');
@@ -643,8 +658,8 @@ int main() {
                   << "\033[0m\n\033[7m" << std::string_view("Enter Run T Time L Logs Q Quit").substr(0, columns)
                   << "\033[0m" << std::flush;
         Key key = Key::Other;
-        bool linkChanged = false;
-        while (key == Key::Other && !linkChanged) {
+        bool statusChanged = false;
+        while (key == Key::Other && !statusChanged) {
             key = readKey(pending > 0 ? 50 : 1000);
             if (pending > 0) {
                 const auto result = waitpid(pending, nullptr, WNOHANG);
@@ -653,8 +668,10 @@ int main() {
             const auto now = std::chrono::steady_clock::now();
             if (now >= refreshAt) {
                 const auto nextLink = ethernetLink();
-                linkChanged = nextLink != link;
+                const auto nextClock = localClock();
+                statusChanged = nextLink != link || nextClock != clock;
                 link = nextLink;
+                clock = nextClock;
                 refreshAt = now + std::chrono::seconds(1);
             }
         }

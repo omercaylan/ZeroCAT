@@ -19,6 +19,8 @@ status line shows its timeout and category or the latest action result.
 The header also shows the physical Ethernet carrier state for `eth0` as
 `ETH UP`, `ETH DOWN`, or `ETH ?` when unavailable. It refreshes while
 the main menu is open.
+The header displays the device's local time in 24-hour format when there is
+space. The clock updates automatically when the minute changes.
 
 | Key | Action |
 | --- | --- |
