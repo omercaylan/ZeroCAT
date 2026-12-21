@@ -9,6 +9,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -96,6 +97,27 @@ winsize terminalSize() {
     if (size.ws_col == 0) size.ws_col = 40;
     if (size.ws_row == 0) size.ws_row = 11;
     return size;
+}
+
+void shortcutRow(std::size_t width, std::initializer_list<std::string_view> labels) {
+    std::size_t textWidth = 0;
+    for (const auto label : labels) textWidth += label.size();
+    const auto gaps = labels.size() - 1;
+    const auto spacing = width > textWidth ? std::max(gaps, width - textWidth) : gaps;
+    std::string row;
+    std::size_t remainingGaps = gaps;
+    std::size_t remainingSpace = spacing;
+    for (const auto label : labels) {
+        row += label;
+        if (remainingGaps > 0) {
+            const auto gap = remainingSpace / remainingGaps;
+            row.append(gap, ' ');
+            remainingSpace -= gap;
+            --remainingGaps;
+        }
+    }
+    row.resize(width, ' ');
+    std::cout << "\033[7m" << row << "\033[0m";
 }
 
 enum class EthernetLink { Up, Down, Unknown };
@@ -465,10 +487,10 @@ void view(const Output& output, const char* title, bool savedLog = false) {
             }
             std::cout << '\n';
         }
-        const auto footer = notice ? notice : savedLog ? "F/X Z/C Scroll Esc Back"
-                                                       : "F/X Z/C Scroll S Save Esc Back";
-        std::cout << "\033[7m" << std::string_view(footer).substr(0, columns)
-                  << "\033[0m" << std::flush;
+        if (notice) shortcutRow(columns, {notice});
+        else if (savedLog) shortcutRow(columns, {"F/X Z/C Scroll", "Esc Back"});
+        else shortcutRow(columns, {"F/X Z/C Scroll", "S Save", "Esc Back"});
+        std::cout << std::flush;
         const auto key = readKey();
         notice = nullptr;
         switch (key) {
@@ -653,10 +675,12 @@ int main() {
             }
             std::cout << '\n';
         }
-        std::cout << "\033[7m" << std::string_view("F/X Select U/I Move B Search").substr(0, columns)
-                  << "\033[0m\n\033[7m" << std::string_view("A Add E Edit C Copy D Del G Grp").substr(0, columns)
-                  << "\033[0m\n\033[7m" << std::string_view("Enter Run T Time L Logs Q Quit").substr(0, columns)
-                  << "\033[0m" << std::flush;
+        shortcutRow(columns, {"F/X Select", "U/I Move", "B Search"});
+        std::cout << '\n';
+        shortcutRow(columns, {"A Add", "E Edit", "C Copy", "D Del", "G Grp"});
+        std::cout << '\n';
+        shortcutRow(columns, {"Enter Run", "T Time", "L Logs", "Q Quit"});
+        std::cout << std::flush;
         Key key = Key::Other;
         bool statusChanged = false;
         while (key == Key::Other && !statusChanged) {
