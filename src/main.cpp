@@ -358,6 +358,11 @@ Output execute(const Command& command, pid_t& pending) {
     pollfd watched[]{{STDIN_FILENO, POLLIN, 0}, {pipeEnds[0], POLLIN, 0}};
     int status = 0;
     const char* notice = nullptr;
+    const auto columns = terminalSize().ws_col;
+    const auto title = "Running " + command.text;
+    std::cout << "\033[H\033[2J\033[36m" << title.substr(0, columns)
+              << "\033[0m\n\n\nEsc Cancel" << std::flush;
+    auto refreshAt = started;
     for (;;) {
         if (watched[1].fd == -1) {
             const auto result = waitpid(child, &status, WNOHANG);
@@ -366,10 +371,20 @@ Output execute(const Command& command, pid_t& pending) {
                 return {{"Could not collect command status"}, 1};
             }
         }
-        const auto remaining = started + std::chrono::milliseconds(command.timeoutMs) - Clock::now();
+        const auto now = Clock::now();
+        const auto remaining = started + std::chrono::milliseconds(command.timeoutMs) - now;
         if (remaining <= Clock::duration::zero()) {
             notice = "Command timed out";
             break;
+        }
+        if (now >= refreshAt) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - started).count();
+            const auto left = std::chrono::ceil<std::chrono::milliseconds>(remaining).count();
+            const auto elapsedText = "Elapsed " + std::to_string(elapsed) + " ms";
+            const auto remainingText = "Timeout in " + std::to_string(left) + " ms";
+            std::cout << "\033[2;1H\033[K" << elapsedText.substr(0, columns)
+                      << "\033[3;1H\033[K" << remainingText.substr(0, columns) << std::flush;
+            refreshAt = now + std::chrono::milliseconds(250);
         }
         const auto wait = std::clamp(std::chrono::ceil<std::chrono::milliseconds>(remaining).count(),
                                      std::chrono::milliseconds::rep{1},
@@ -844,8 +859,6 @@ int main() {
                     break;
                 }
                 const auto& command = commands[selected];
-                std::cout << "\033[H\033[2JRunning " << command.text
-                          << "\nEsc Cancel" << std::flush;
                 const auto output = execute(command, pending);
                 notice = output.notice;
                 if (!notice) view(output, command.text.c_str());
