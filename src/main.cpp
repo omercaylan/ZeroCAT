@@ -143,6 +143,16 @@ std::string localClock() {
     return timeText;
 }
 
+std::string batteryLevel(const std::filesystem::path& capacity =
+                             "/sys/class/power_supply/bq27220-0/capacity") {
+    std::ifstream input(capacity);
+    int percent;
+    if (input >> percent && percent >= 0 && percent <= 100) {
+        return std::to_string(percent) + "%";
+    }
+    return "--%";
+}
+
 class Terminal {
 public:
     Terminal() {
@@ -637,6 +647,7 @@ int main() {
         for (const auto* command : defaults) commands.push_back({command});
     auto link = ethernetLink();
     auto clock = localClock();
+    auto battery = batteryLevel();
     auto refreshAt = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     for (;;) {
         const auto size = terminalSize();
@@ -654,6 +665,9 @@ int main() {
         }
         if (header.size() + clock.size() + count.size() + 2 <= columns) {
             header += " " + clock;
+        }
+        if (header.size() + battery.size() + count.size() + 2 <= columns) {
+            header += " " + battery;
         }
         if (header.size() + count.size() < columns) {
             header.append(columns - header.size() - count.size(), ' ');
@@ -693,9 +707,11 @@ int main() {
             if (now >= refreshAt) {
                 const auto nextLink = ethernetLink();
                 const auto nextClock = localClock();
-                statusChanged = nextLink != link || nextClock != clock;
+                const auto nextBattery = batteryLevel();
+                statusChanged = nextLink != link || nextClock != clock || nextBattery != battery;
                 link = nextLink;
                 clock = nextClock;
+                battery = nextBattery;
                 refreshAt = now + std::chrono::seconds(1);
             }
         }

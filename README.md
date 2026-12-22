@@ -21,6 +21,8 @@ The header also shows the physical Ethernet carrier state for `eth0` as
 the main menu is open.
 The header displays the device's local time in 24-hour format when there is
 space. The clock updates automatically when the minute changes.
+The header also shows the battery percentage from the Cardputer Zero's
+BQ27220 fuel gauge when space permits. `--%` indicates unavailable data.
 
 | Key | Action |
 | --- | --- |
