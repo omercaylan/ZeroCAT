@@ -9,7 +9,6 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
-#include <initializer_list>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -99,27 +98,6 @@ winsize terminalSize() {
     return size;
 }
 
-void shortcutRow(std::size_t width, std::initializer_list<std::string_view> labels) {
-    std::size_t textWidth = 0;
-    for (const auto label : labels) textWidth += label.size();
-    const auto gaps = labels.size() - 1;
-    const auto spacing = width > textWidth ? std::max(gaps, width - textWidth) : gaps;
-    std::string row;
-    std::size_t remainingGaps = gaps;
-    std::size_t remainingSpace = spacing;
-    for (const auto label : labels) {
-        row += label;
-        if (remainingGaps > 0) {
-            const auto gap = remainingSpace / remainingGaps;
-            row.append(gap, ' ');
-            remainingSpace -= gap;
-            --remainingGaps;
-        }
-    }
-    row.resize(width, ' ');
-    std::cout << "\033[7m" << row << "\033[0m";
-}
-
 enum class EthernetLink { Up, Down, Unknown };
 
 EthernetLink ethernetLink(const std::filesystem::path& carrier = "/sys/class/net/eth0/carrier") {
@@ -179,7 +157,7 @@ private:
 
 enum class Key {
     Up, Down, Left, Right, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown,
-    Timeout, Save, Logs, Search, Category, Quit, Other
+    Timeout, Save, Logs, Search, Category, Help, Quit, Other
 };
 
 int readByte(int delay) {
@@ -219,6 +197,8 @@ Key readKey(int delay = -1) {
         case 'B': return Key::Search;
         case 'g':
         case 'G': return Key::Category;
+        case 'h':
+        case 'H': return Key::Help;
         case 'f':
         case 'F': return Key::Up;
         case 'x':
@@ -512,10 +492,10 @@ void view(const Output& output, const char* title, bool savedLog = false) {
             }
             std::cout << '\n';
         }
-        if (notice) shortcutRow(columns, {notice});
-        else if (savedLog) shortcutRow(columns, {"F/X Z/C Scroll", "Esc Back"});
-        else shortcutRow(columns, {"F/X Z/C Scroll", "S Save", "Esc Back"});
-        std::cout << std::flush;
+        const auto footer = notice ? notice : savedLog ? "F/X Z/C Scroll Esc Back"
+                                                       : "F/X Z/C Scroll S Save Esc Back";
+        std::cout << "\033[36m" << std::string_view(footer).substr(0, columns)
+                  << "\033[0m" << std::flush;
         const auto key = readKey();
         notice = nullptr;
         switch (key) {
@@ -667,7 +647,7 @@ int main() {
     for (;;) {
         const auto size = terminalSize();
         const auto columns = static_cast<std::size_t>(size.ws_col);
-        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 5));
+        const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 3));
         first = std::min(first, selected);
         if (selected - first >= visible) first = selected - visible + 1;
         first = std::min(first, commands.size() - std::min(visible, commands.size()));
@@ -704,12 +684,8 @@ int main() {
             }
             std::cout << '\n';
         }
-        shortcutRow(columns, {"F/X Select", "U/I Move", "B Search"});
-        std::cout << '\n';
-        shortcutRow(columns, {"A Add", "E Edit", "C Copy", "D Del", "G Grp"});
-        std::cout << '\n';
-        shortcutRow(columns, {"Enter Run", "T Time", "L Logs", "Q Quit"});
-        std::cout << std::flush;
+        std::cout << "\033[36m" << std::string_view("F/X Move Enter Run H Help Q Quit").substr(0, columns)
+                  << "\033[0m" << std::flush;
         Key key = Key::Other;
         bool statusChanged = false;
         while (key == Key::Other && !statusChanged) {
@@ -735,6 +711,14 @@ int main() {
         switch (key) {
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
+            case Key::Help:
+                view({{"F/X    Select command", "Enter  Run command", "A      Add command",
+                       "E      Edit command", "C      Copy command", "D      Delete command",
+                       "U/I    Reorder commands", "B      Search commands", "G      Set category",
+                       "T      Change timeout", "L      Open saved logs", "Q      Quit",
+                       "Output: F/X Z/C scroll", "S      Save output", "Esc    Back / cancel"}, 0},
+                     "Keyboard shortcuts", true);
+                break;
             case Key::Search:
                 notice = searchCommands(commands, selected);
                 break;

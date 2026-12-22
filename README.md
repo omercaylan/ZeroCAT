@@ -37,6 +37,7 @@ BQ27220 fuel gauge when space permits. `--%` indicates unavailable data.
 | **T** | Change the selected command's timeout in milliseconds |
 | **L** | Open the log archive |
 | **Q** | Quit from the main menu |
+| **H** | Open the complete keyboard shortcut guide |
 
 In an editor, **Backspace** removes the last character and **Ctrl+U** clears the field. **Enter** saves and **Esc** cancels. The command list must contain at least one entry.
 
