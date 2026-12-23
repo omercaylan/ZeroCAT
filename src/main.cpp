@@ -333,15 +333,18 @@ Output execute(const Command& command, pid_t& pending) {
     setpgid(child, child);
 
     std::string content;
+    std::string preview;
     std::array<char, 1024> buffer{};
     bool truncated = false;
     pollfd watched[]{{STDIN_FILENO, POLLIN, 0}, {pipeEnds[0], POLLIN, 0}};
     int status = 0;
     const char* notice = nullptr;
-    const auto columns = terminalSize().ws_col;
+    const auto size = terminalSize();
+    const auto columns = size.ws_col;
+    const auto previewRows = static_cast<std::size_t>(std::max(0, size.ws_row - 4));
     const auto title = "Running " + command.text;
     std::cout << "\033[H\033[2J\033[36m" << title.substr(0, columns)
-              << "\033[0m\n\n\nEsc Cancel" << std::flush;
+              << "\033[0m\033[" << previewRows + 4 << ";1HEsc Cancel" << std::flush;
     auto refreshAt = started;
     for (;;) {
         if (watched[1].fd == -1) {
@@ -363,7 +366,16 @@ Output execute(const Command& command, pid_t& pending) {
             const auto elapsedText = "Elapsed " + std::to_string(elapsed) + " ms";
             const auto remainingText = "Timeout in " + std::to_string(left) + " ms";
             std::cout << "\033[2;1H\033[K" << elapsedText.substr(0, columns)
-                      << "\033[3;1H\033[K" << remainingText.substr(0, columns) << std::flush;
+                      << "\033[3;1H\033[K" << remainingText.substr(0, columns);
+            std::istringstream recent(preview);
+            std::vector<std::string> lines;
+            for (std::string line; std::getline(recent, line);) lines.push_back(std::move(line));
+            const auto first = lines.size() > previewRows ? lines.size() - previewRows : 0;
+            for (std::size_t row = 0; row < previewRows; ++row) {
+                std::cout << "\033[" << row + 4 << ";1H\033[K";
+                if (first + row < lines.size()) std::cout << lines[first + row].substr(0, columns);
+            }
+            std::cout << std::flush;
             refreshAt = now + std::chrono::milliseconds(250);
         }
         const auto wait = std::clamp(std::chrono::ceil<std::chrono::milliseconds>(remaining).count(),
@@ -384,9 +396,16 @@ Output execute(const Command& command, pid_t& pending) {
         if (watched[1].revents) {
             const auto count = read(pipeEnds[0], buffer.data(), buffer.size());
             if (count > 0) {
+                for (ssize_t index = 0; index < count; ++index) {
+                    const auto byte = static_cast<unsigned char>(buffer[index]);
+                    if ((byte < ' ' && byte != '\n') || byte == 127) buffer[index] = ' ';
+                }
                 const auto keep = std::min(static_cast<std::size_t>(count), limit - content.size());
                 content.append(buffer.data(), keep);
                 truncated |= keep < static_cast<std::size_t>(count);
+                preview.append(buffer.data(), count);
+                constexpr std::size_t previewLimit = 4096;
+                if (preview.size() > previewLimit) preview.erase(0, preview.size() - previewLimit);
             } else if (count == 0 || (errno != EAGAIN && errno != EINTR)) {
                 close(pipeEnds[0]);
                 watched[1].fd = -1;
@@ -402,10 +421,6 @@ Output execute(const Command& command, pid_t& pending) {
     Output output{{}, WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status)};
     output.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started);
-    for (auto& byte : content) {
-        const auto value = static_cast<unsigned char>(byte);
-        if ((value < ' ' && value != '\n') || value == 127) byte = ' ';
-    }
     std::istringstream input(content);
     for (std::string line; std::getline(input, line);) output.lines.push_back(line);
     if (output.lines.empty()) output.lines.emplace_back("(no output)");

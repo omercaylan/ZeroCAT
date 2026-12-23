@@ -41,7 +41,7 @@ BQ27220 fuel gauge when space permits. `--%` indicates unavailable data.
 
 In an editor, **Backspace** removes the last character and **Ctrl+U** clears the field. **Enter** saves and **Esc** cancels. The command list must contain at least one entry.
 
-The default timeout is five seconds. For a ten-second timeout, enter `10000`. While a command runs, the screen shows elapsed time and time remaining until the timeout. **Esc** cancels a running command. When a timeout expires, ZeroCAT shows a message and returns to the list.
+The default timeout is five seconds. For a ten-second timeout, enter `10000`. While a command runs, the screen shows elapsed time, the remaining time until the timeout, and the most recent output as it arrives. **Esc** cancels a running command. When a timeout expires, ZeroCAT shows a message and returns to the list.
 
 Commands run through `/bin/sh -c` with the current user's permissions. Shell quoting, pipes, and redirection work. Commands run without interactive keyboard input. EtherCAT commands such as `ethercat master` require a working IgH EtherCAT Master installation and access to `/dev/EtherCAT0`.
 
