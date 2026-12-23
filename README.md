@@ -55,7 +55,7 @@ The output header shows the selected command, exit status, duration, and
 visible line range. When a line extends beyond the screen, `C` followed by
 a number indicates the first visible column.
 
-Press **S** on the output screen to save the result. Each log includes the command, save time in UTC, status, exit code, duration, and combined standard output and standard error.
+Press **S** on the output screen to save the result. Each log includes the command, start, finish, and save times in UTC, status, exit code, duration, and combined standard output and standard error.
 
 Logs are stored in `~/.local/share/cardputer-command-runner/logs/` by default. Set `XDG_DATA_HOME` to an absolute path to use a different data directory.
 

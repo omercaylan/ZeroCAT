@@ -297,6 +297,8 @@ struct Output {
     int code;
     std::chrono::milliseconds elapsed{};
     const char* notice = nullptr;
+    std::time_t startedAt = -1;
+    std::time_t finishedAt = -1;
 };
 
 Output execute(const Command& command, pid_t& pending) {
@@ -311,6 +313,7 @@ Output execute(const Command& command, pid_t& pending) {
     }
 
     const auto started = Clock::now();
+    const auto startedAt = std::time(nullptr);
     const auto child = fork();
     if (child == 0) {
         close(pipeEnds[0]);
@@ -419,6 +422,8 @@ Output execute(const Command& command, pid_t& pending) {
         return {{}, 1, {}, notice};
     }
     Output output{{}, WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status)};
+    output.startedAt = startedAt;
+    output.finishedAt = std::time(nullptr);
     output.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started);
     std::istringstream input(content);
@@ -442,16 +447,25 @@ std::filesystem::path logDirectory() {
     return data / "cardputer-command-runner/logs";
 }
 
-void saveLog(const Output& output, const char* command) {
-    namespace fs = std::filesystem;
-    const auto now = std::time(nullptr);
+std::string utcTimestamp(std::time_t time, const char* format) {
     std::tm utc{};
     char timestamp[32]{};
-    if (!gmtime_r(&now, &utc) || !std::strftime(timestamp, sizeof(timestamp), "%Y%m%dT%H%M%SZ", &utc)) {
-        throw std::runtime_error("Could not format log timestamp");
-    }
+    if (time == -1 || !gmtime_r(&time, &utc) ||
+        !std::strftime(timestamp, sizeof(timestamp), format, &utc)) return {};
+    return timestamp;
+}
+
+void saveLog(const Output& output, const char* command) {
+    namespace fs = std::filesystem;
+    const auto timestamp = utcTimestamp(std::time(nullptr), "%Y%m%dT%H%M%SZ");
+    if (timestamp.empty()) throw std::runtime_error("Could not format log timestamp");
+    const auto startedAt = utcTimestamp(output.startedAt, "%Y-%m-%d %H:%M:%S");
+    const auto finishedAt = utcTimestamp(output.finishedAt, "%Y-%m-%d %H:%M:%S");
     std::ostringstream log;
-    log << "Command: " << command << "\nSaved (UTC): " << timestamp
+    log << "Command: " << command
+        << "\nStarted (UTC): " << (startedAt.empty() ? "unavailable" : startedAt)
+        << "\nFinished (UTC): " << (finishedAt.empty() ? "unavailable" : finishedAt)
+        << "\nSaved (UTC): " << timestamp
         << "\nStatus: " << (output.code == 0 ? "success" : "failed")
         << "\nExit code: " << output.code << "\nDuration: " << output.elapsed.count()
         << " ms\n\nOutput (stdout and stderr):\n";
@@ -460,7 +474,7 @@ void saveLog(const Output& output, const char* command) {
 
     const auto directory = logDirectory();
     fs::create_directories(directory);
-    auto filename = (directory / (std::string(timestamp) + "-XXXXXX.log")).string();
+    auto filename = (directory / (timestamp + "-XXXXXX.log")).string();
     const auto fd = mkstemps(filename.data(), 4);
     if (fd == -1) throw std::runtime_error("Could not create log");
     const auto written = write(fd, contents.data(), contents.size());
