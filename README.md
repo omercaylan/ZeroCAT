@@ -63,3 +63,7 @@ Press **S** on the output screen to save the result. Each log includes the comma
 Logs are stored in `~/.local/share/cardputer-command-runner/logs/` by default. Set `XDG_DATA_HOME` to an absolute path to use a different data directory.
 
 From the main menu, press **L** to see saved logs, newest first. Select a log with **F/X** and press **Enter** to read it. **Esc** goes back. To delete a log, press **D** in the archive and confirm with **Enter** or cancel with **Esc**.
+
+Press **B** in the archive to filter logs by filename, command, or output. The
+search matches exact text within the first 32 KiB of each log. **Esc** clears
+the filter and restores the full archive.

@@ -586,11 +586,24 @@ bool confirmDelete(const char* prompt, std::string_view name, std::size_t width)
     }
 }
 
-const char* browseLogs() {
+bool logMatches(const std::filesystem::path& path, const std::string& query) {
+    if (query.empty() || path.filename().string().find(query) != std::string::npos) return true;
+    try {
+        const auto output = readLog(path);
+        for (const auto& line : output.lines) {
+            if (line.find(query) != std::string::npos) return true;
+        }
+    } catch (const std::runtime_error&) {
+        // A log may disappear or become unreadable during a search.
+    }
+    return false;
+}
+
+auto listLogs(const std::string& query) {
     namespace fs = std::filesystem;
     const auto directory = logDirectory();
-    if (!fs::exists(directory)) return "No saved logs";
     std::vector<std::pair<fs::file_time_type, fs::path>> logs;
+    if (!fs::exists(directory)) return logs;
     for (const auto& entry : fs::directory_iterator(directory)) {
         if (entry.path().extension() == ".log" && fs::is_regular_file(entry.symlink_status())) {
             const auto filename = entry.path().filename().string();
@@ -598,12 +611,17 @@ const char* browseLogs() {
                             [](unsigned char ch) { return ch < 32 || ch >= 127; })) continue;
             std::error_code error;
             const auto time = entry.last_write_time(error);
-            if (!error) logs.emplace_back(time, entry.path());
+            if (!error && logMatches(entry.path(), query)) logs.emplace_back(time, entry.path());
         }
     }
-    if (logs.empty()) return "No saved logs";
     std::sort(logs.rbegin(), logs.rend());
+    return logs;
+}
 
+const char* browseLogs() {
+    std::string query;
+    auto logs = listLogs(query);
+    if (logs.empty()) return "No saved logs";
     std::size_t selected = 0;
     std::size_t first = 0;
     const char* notice = nullptr;
@@ -612,17 +630,38 @@ const char* browseLogs() {
         const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 3));
         first = std::min(first, selected);
         if (selected - first >= visible) first = selected - visible + 1;
-        std::cout << "\033[H\033[2J" << (notice ? notice : "Saved logs") << '\n';
+        const auto header = query.empty() ? "Saved logs" : "Find: " + query;
+        std::cout << "\033[H\033[2J" << (notice ? std::string(notice) : header).substr(0, size.ws_col) << '\n';
         for (auto index = first; index < std::min(first + visible, logs.size()); ++index) {
             const auto filename = logs[index].second.filename().string();
             std::cout << (index == selected ? "\033[7m> " : "  ")
                       << filename.substr(0, std::max(1, size.ws_col - 2)) << "\033[0m\n";
         }
-        std::cout << "F/X Move Enter Open D Del\nEsc Back" << std::flush;
+        std::cout << "F/X Move Enter Open D Del\nB Search "
+                  << (query.empty() ? "Esc Back" : "Esc Clear") << std::flush;
         const auto key = readKey();
         notice = nullptr;
         switch (key) {
             case Key::Escape:
+                if (query.empty()) return nullptr;
+                query.clear();
+                logs = listLogs(query);
+                if (logs.empty()) return "No saved logs";
+                selected = first = 0;
+                break;
+            case Key::Search: {
+                auto text = editField("Search logs", {}, "Find");
+                if (text.empty()) break;
+                auto matches = listLogs(text);
+                if (matches.empty()) {
+                    notice = "No matching logs";
+                    break;
+                }
+                logs.swap(matches);
+                query = std::move(text);
+                selected = first = 0;
+                break;
+            }
             case Key::Quit: return nullptr;
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < logs.size()) ++selected; break;
@@ -636,7 +675,12 @@ const char* browseLogs() {
                 }
                 logs.erase(logs.begin() + selected);
                 notice = removed ? "Log deleted" : "Log already missing";
-                if (logs.empty()) return notice;
+                if (logs.empty()) {
+                    if (query.empty()) return notice;
+                    query.clear();
+                    logs = listLogs(query);
+                    if (logs.empty()) return notice;
+                }
                 selected = std::min(selected, logs.size() - 1);
                 break;
             }
@@ -749,7 +793,7 @@ int main() {
                 view({{"F/X    Select command", "Enter  Run command", "A      Add command",
                        "E      Edit command", "C      Copy command", "D      Delete command",
                        "U/I    Reorder commands", "B      Search commands", "G      Set category",
-                       "T      Change timeout", "L      Open saved logs", "Q      Quit",
+                       "T      Change timeout", "L      Open saved logs", "Logs: B Search", "Q      Quit",
                        "Output: F/X Z/C scroll", "R      Run again", "S      Save output",
                        "Esc    Back / cancel"}, 0},
                      "Keyboard shortcuts", true);
