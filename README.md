@@ -55,6 +55,9 @@ The output header shows the selected command, exit status, duration, and
 visible line range. When a line extends beyond the screen, `C` followed by
 a number indicates the first visible column.
 
+Press **R** on a command result to run the same command again with its configured
+timeout. This replaces the displayed result. Press **S** first to keep a copy.
+
 Press **S** on the output screen to save the result. Each log includes the command, start, finish, and save times in UTC, status, exit code, duration, and combined standard output and standard error.
 
 Logs are stored in `~/.local/share/cardputer-command-runner/logs/` by default. Set `XDG_DATA_HOME` to an absolute path to use a different data directory.

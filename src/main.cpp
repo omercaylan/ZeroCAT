@@ -157,7 +157,7 @@ private:
 
 enum class Key {
     Up, Down, Left, Right, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown,
-    Timeout, Save, Logs, Search, Category, Help, Quit, Other
+    Timeout, Save, Logs, Search, Category, Help, Rerun, Quit, Other
 };
 
 int readByte(int delay) {
@@ -191,6 +191,8 @@ Key readKey(int delay = -1) {
         case 'T': return Key::Timeout;
         case 's':
         case 'S': return Key::Save;
+        case 'r':
+        case 'R': return Key::Rerun;
         case 'l':
         case 'L': return Key::Logs;
         case 'b':
@@ -485,7 +487,7 @@ void saveLog(const Output& output, const char* command) {
     }
 }
 
-void view(const Output& output, const char* title, bool savedLog = false) {
+Key view(const Output& output, const char* title, bool savedLog = false) {
     std::size_t offset = 0;
     std::size_t column = 0;
     std::size_t longestLine = 0;
@@ -522,14 +524,17 @@ void view(const Output& output, const char* title, bool savedLog = false) {
             std::cout << '\n';
         }
         const auto footer = notice ? notice : savedLog ? "F/X Z/C Scroll Esc Back"
-                                                       : "F/X Z/C Scroll S Save Esc Back";
+                                                       : "F/X Z/C R Run S Save Esc Back";
         std::cout << "\033[36m" << std::string_view(footer).substr(0, columns)
                   << "\033[0m" << std::flush;
         const auto key = readKey();
         notice = nullptr;
         switch (key) {
             case Key::Escape:
-            case Key::Quit: return;
+            case Key::Quit: return key;
+            case Key::Rerun:
+                if (!savedLog) return key;
+                break;
             case Key::Save:
                 if (savedLog) break;
                 try {
@@ -745,7 +750,8 @@ int main() {
                        "E      Edit command", "C      Copy command", "D      Delete command",
                        "U/I    Reorder commands", "B      Search commands", "G      Set category",
                        "T      Change timeout", "L      Open saved logs", "Q      Quit",
-                       "Output: F/X Z/C scroll", "S      Save output", "Esc    Back / cancel"}, 0},
+                       "Output: F/X Z/C scroll", "R      Run again", "S      Save output",
+                       "Esc    Back / cancel"}, 0},
                      "Keyboard shortcuts", true);
                 break;
             case Key::Search:
@@ -872,9 +878,11 @@ int main() {
                     break;
                 }
                 const auto& command = commands[selected];
-                const auto output = execute(command, pending);
-                notice = output.notice;
-                if (!notice) view(output, command.text.c_str());
+                do {
+                    const auto output = execute(command, pending);
+                    notice = output.notice;
+                    if (notice || view(output, command.text.c_str()) != Key::Rerun) break;
+                } while (true);
                 break;
             }
             case Key::Quit: return 0;
