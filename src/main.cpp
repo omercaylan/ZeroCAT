@@ -157,7 +157,7 @@ private:
 
 enum class Key {
     Up, Down, Left, Right, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown,
-    Timeout, Save, Logs, Search, Category, Help, Rerun, Quit, Other
+    Timeout, Save, Logs, Search, Next, Category, Help, Rerun, Quit, Other
 };
 
 int readByte(int delay) {
@@ -197,6 +197,8 @@ Key readKey(int delay = -1) {
         case 'L': return Key::Logs;
         case 'b':
         case 'B': return Key::Search;
+        case 'n':
+        case 'N': return Key::Next;
         case 'g':
         case 'G': return Key::Category;
         case 'h':
@@ -490,6 +492,9 @@ void saveLog(const Output& output, const char* command) {
 Key view(const Output& output, const char* title, bool savedLog = false) {
     std::size_t offset = 0;
     std::size_t column = 0;
+    std::string query;
+    std::size_t matchRow = 0;
+    std::size_t matchColumn = 0;
     std::size_t longestLine = 0;
     for (const auto& line : output.lines) longestLine = std::max(longestLine, line.size());
     const char* notice = nullptr;
@@ -519,12 +524,21 @@ Key view(const Output& output, const char* title, bool savedLog = false) {
 
         for (auto index = offset; index < offset + rows; ++index) {
             if (index < end && column < output.lines[index].size()) {
-                std::cout << output.lines[index].substr(column, columns);
+                const auto line = std::string_view(output.lines[index]).substr(column, columns);
+                if (!query.empty() && index == matchRow && matchColumn >= column &&
+                    matchColumn - column < line.size()) {
+                    const auto start = matchColumn - column;
+                    const auto length = std::min(query.size(), line.size() - start);
+                    std::cout << line.substr(0, start) << "\033[7m" << line.substr(start, length)
+                              << "\033[0m" << line.substr(start + length);
+                } else {
+                    std::cout << line;
+                }
             }
             std::cout << '\n';
         }
-        const auto footer = notice ? notice : savedLog ? "F/X Z/C Scroll Esc Back"
-                                                       : "F/X Z/C R Run S Save Esc Back";
+        const auto footer = notice ? notice : savedLog ? "F/X Z/C B Find N Next Esc Back"
+                                                       : "B Find N Next R Run S Save Esc";
         std::cout << "\033[36m" << std::string_view(footer).substr(0, columns)
                   << "\033[0m" << std::flush;
         const auto key = readKey();
@@ -532,6 +546,36 @@ Key view(const Output& output, const char* title, bool savedLog = false) {
         switch (key) {
             case Key::Escape:
             case Key::Quit: return key;
+            case Key::Search:
+            case Key::Next: {
+                const bool next = key == Key::Next && !query.empty();
+                auto text = next ? query : editField("Find in output", {}, "Find");
+                if (text.empty()) break;
+                const auto first = next ? matchRow : 0;
+                bool found = false;
+                for (std::size_t step = 0; step < output.lines.size(); ++step) {
+                    const auto row = (first + step) % output.lines.size();
+                    const auto start = next && step == 0 ? matchColumn + 1 : 0;
+                    const auto position = output.lines[row].find(text, start);
+                    if (position == std::string::npos) continue;
+                    matchRow = row;
+                    matchColumn = position;
+                    found = true;
+                    break;
+                }
+                if (!found && next) {
+                    matchColumn = output.lines[matchRow].find(text);
+                    found = true;
+                }
+                if (!found) {
+                    notice = "No match";
+                    break;
+                }
+                query = std::move(text);
+                offset = std::min(matchRow, maxOffset);
+                column = std::min(matchColumn, maxColumn);
+                break;
+            }
             case Key::Rerun:
                 if (!savedLog) return key;
                 break;
@@ -794,7 +838,7 @@ int main() {
                        "E      Edit command", "C      Copy command", "D      Delete command",
                        "U/I    Reorder commands", "B      Search commands", "G      Set category",
                        "T      Change timeout", "L      Open saved logs", "Logs: B Search", "Q      Quit",
-                       "Output: F/X Z/C scroll", "R      Run again", "S      Save output",
+                       "Output: F/X Z/C scroll", "B Find / N Next match", "R      Run again", "S      Save output",
                        "Esc    Back / cancel"}, 0},
                      "Keyboard shortcuts", true);
                 break;

@@ -49,6 +49,9 @@ The command list is saved in `~/.config/cardputer-command-runner/commands.json`.
 
 ## Save and browse logs
 
+Press **B** in a result or an open log to find text. **N** jumps to the next
+match and wraps back to the first one. The selected match is highlighted.
+
 In command output and saved logs, use **F/X** for vertical scrolling and
 **Z/C** (or the left/right arrow keys) for horizontal scrolling.
 The output header shows the selected command, exit status, duration, and
