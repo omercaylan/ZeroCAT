@@ -423,9 +423,10 @@ Output execute(const Command& command, pid_t& pending) {
         kill(-child, SIGKILL);
         if (watched[1].fd != -1) close(pipeEnds[0]);
         pending = child;
-        return {{}, 1, {}, notice};
     }
-    Output output{{}, WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status)};
+    Output output{{}, 1};
+    output.notice = notice;
+    if (!notice) output.code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
     output.startedAt = startedAt;
     output.finishedAt = std::time(nullptr);
     output.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -470,8 +471,9 @@ void saveLog(const Output& output, const char* command) {
         << "\nStarted (UTC): " << (startedAt.empty() ? "unavailable" : startedAt)
         << "\nFinished (UTC): " << (finishedAt.empty() ? "unavailable" : finishedAt)
         << "\nSaved (UTC): " << timestamp
-        << "\nStatus: " << (output.code == 0 ? "success" : "failed")
-        << "\nExit code: " << output.code << "\nDuration: " << output.elapsed.count()
+        << "\nStatus: " << (output.notice ? output.notice : output.code == 0 ? "success" : "failed")
+        << "\nExit code: " << (output.notice ? "unavailable" : std::to_string(output.code))
+        << "\nDuration: " << output.elapsed.count()
         << " ms\n\nOutput (stdout and stderr):\n";
     for (const auto& line : output.lines) log << line << '\n';
     const auto contents = log.str();
@@ -751,6 +753,8 @@ int main() {
     std::size_t selected = 0;
     std::size_t first = 0;
     pid_t pending = -1;
+    Output interrupted{{}, 1};
+    std::string interruptedCommand;
     const char* notice = nullptr;
     std::vector<Command> commands;
     bool configReadable = true;
@@ -792,9 +796,10 @@ int main() {
         }
         header.resize(columns, ' ');
         std::cout << "\033[H\033[2J\033[1;30;46m" << header << "\033[0m\n";
-        const auto status = notice ? std::string(notice)
-                                   : std::to_string(commands[selected].timeoutMs) + " ms | " +
-                                     commands[selected].category;
+        auto status = notice ? std::string(notice)
+                             : std::to_string(commands[selected].timeoutMs) + " ms | " +
+                               commands[selected].category;
+        if (interrupted.notice && notice == interrupted.notice) status += " | S Save";
         std::cout << "\033[36m" << status.substr(0, columns) << "\033[0m\n";
         for (auto index = first; index < first + visible; ++index) {
             if (index < commands.size()) {
@@ -839,6 +844,7 @@ int main() {
                        "U/I    Reorder commands", "B      Search commands", "G      Set category",
                        "T      Change timeout", "L      Open saved logs", "Logs: B Search", "Q      Quit",
                        "Output: F/X Z/C scroll", "B Find / N Next match", "R      Run again", "S      Save output",
+                       "Menu: S Save interrupted run",
                        "Esc    Back / cancel"}, 0},
                      "Keyboard shortcuts", true);
                 break;
@@ -960,16 +966,35 @@ int main() {
                 }
                 break;
             }
+            case Key::Save:
+                if (!interrupted.notice) {
+                    notice = "No interrupted command";
+                    break;
+                }
+                try {
+                    saveLog(interrupted, interruptedCommand.c_str());
+                    interrupted = Output{{}, 1};
+                    notice = "Partial log saved";
+                } catch (const std::exception&) {
+                    notice = "Could not save log";
+                }
+                break;
             case Key::Enter: {
                 if (pending > 0) {
                     notice = "Waiting for previous command";
                     break;
                 }
                 const auto& command = commands[selected];
+                interrupted = Output{{}, 1};
                 do {
-                    const auto output = execute(command, pending);
-                    notice = output.notice;
-                    if (notice || view(output, command.text.c_str()) != Key::Rerun) break;
+                    auto output = execute(command, pending);
+                    if (output.notice) {
+                        interruptedCommand = command.text;
+                        interrupted = std::move(output);
+                        notice = interrupted.notice;
+                        break;
+                    }
+                    if (view(output, command.text.c_str()) != Key::Rerun) break;
                 } while (true);
                 break;
             }

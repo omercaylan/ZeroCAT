@@ -49,6 +49,10 @@ The command list is saved in `~/.config/cardputer-command-runner/commands.json`.
 
 ## Save and browse logs
 
+After a cancellation or timeout, press **S** in the main menu to save the
+captured partial output before running another command. The log records the
+reason for interruption and marks the exit code as unavailable.
+
 Press **B** in a result or an open log to find text. **N** jumps to the next
 match and wraps back to the first one. The selected match is highlighted.
 
