@@ -20,6 +20,11 @@ three seconds. `EC IDLE`, `EC OP`, and `EC ORPHAN` show the IgH master phase.
 `EC N/A` indicates a missing tool. The probe requires GNU `timeout` and runs
 with the current user's permissions.
 
+The same master query supplies the slave count. `S:3` means master 0 reports
+three slaves, `S:0` means it reports zero, and `S:?` means the count is
+unavailable in the report. The count describes discovered devices across all
+states.
+
 The header displays the selected command's position and the list size. The
 status line shows its timeout and category or the latest action result.
 The header also shows the physical Ethernet carrier state for `eth0` as

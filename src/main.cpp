@@ -133,15 +133,24 @@ std::string batteryLevel(const std::filesystem::path& capacity =
 
 std::string masterStatus(std::string_view report) {
     std::istringstream input{std::string(report)};
+    std::string phase = "?";
+    std::string slaves = "?";
     for (std::string line; std::getline(input, line);) {
         std::istringstream fields(line);
-        std::string label, phase;
-        if (!(fields >> label >> phase) || label != "Phase:") continue;
-        if (phase == "Idle") return "EC IDLE";
-        if (phase == "Operation") return "EC OP";
-        if (phase == "Orphaned") return "EC ORPHAN";
+        std::string label, value;
+        if (!(fields >> label >> value)) continue;
+        if (label == "Phase:") {
+            if (value == "Idle") phase = "IDLE";
+            if (value == "Operation") phase = "OP";
+            if (value == "Orphaned") phase = "ORPHAN";
+        } else if (label == "Slaves:") {
+            unsigned int count = 0;
+            const auto end = value.data() + value.size();
+            const auto parsed = std::from_chars(value.data(), end, count);
+            if (parsed.ec == std::errc{} && parsed.ptr == end) slaves = std::to_string(count);
+        }
     }
-    return "EC ?";
+    return "EC " + phase + " S:" + slaves;
 }
 
 class MasterMonitor {
