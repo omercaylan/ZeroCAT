@@ -14,6 +14,12 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic src/main.cpp -o build/cardputer-command-
 
 ## Command menu
 
+The menu checks master 0 in the background with `ethercat master -m 0` every
+three seconds. `EC IDLE`, `EC OP`, and `EC ORPHAN` show the IgH master phase.
+`EC ?` means pending or unknown, `EC ERR` indicates a failed query, and
+`EC N/A` indicates a missing tool. The probe requires GNU `timeout` and runs
+with the current user's permissions.
+
 The header displays the selected command's position and the list size. The
 status line shows its timeout and category or the latest action result.
 The header also shows the physical Ethernet carrier state for `eth0` as

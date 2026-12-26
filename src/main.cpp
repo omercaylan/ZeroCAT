@@ -131,6 +131,100 @@ std::string batteryLevel(const std::filesystem::path& capacity =
     return "--%";
 }
 
+std::string masterStatus(std::string_view report) {
+    std::istringstream input{std::string(report)};
+    for (std::string line; std::getline(input, line);) {
+        std::istringstream fields(line);
+        std::string label, phase;
+        if (!(fields >> label >> phase) || label != "Phase:") continue;
+        if (phase == "Idle") return "EC IDLE";
+        if (phase == "Operation") return "EC OP";
+        if (phase == "Orphaned") return "EC ORPHAN";
+    }
+    return "EC ?";
+}
+
+class MasterMonitor {
+public:
+    ~MasterMonitor() {
+        if (reader_ >= 0) close(reader_);
+        if (child_ > 0) {
+            kill(-child_, SIGKILL);
+            waitpid(child_, nullptr, WNOHANG);
+        }
+    }
+
+    void refresh() {
+        const auto now = std::chrono::steady_clock::now();
+        if (child_ > 0 || now < nextCheck_) return;
+        nextCheck_ = now + std::chrono::seconds(3);
+        int ends[2];
+        if (pipe2(ends, O_CLOEXEC) == -1) {
+            label = "EC ERR";
+            return;
+        }
+        if (fcntl(ends[0], F_SETFL, O_NONBLOCK) == -1) {
+            close(ends[0]);
+            close(ends[1]);
+            label = "EC ERR";
+            return;
+        }
+        report_.clear();
+        child_ = fork();
+        if (child_ == 0) {
+            const auto null = open("/dev/null", O_RDWR);
+            if (setpgid(0, 0) == -1 || null == -1 || dup2(null, STDIN_FILENO) == -1 ||
+                dup2(null, STDERR_FILENO) == -1 || dup2(ends[1], STDOUT_FILENO) == -1) _exit(126);
+            close(null);
+            execlp("timeout", "timeout", "-k", "1s", "2s", "ethercat", "master", "-m", "0",
+                   static_cast<char*>(nullptr));
+            _exit(127);
+        }
+        close(ends[1]);
+        if (child_ == -1) {
+            close(ends[0]);
+            label = "EC ERR";
+            return;
+        }
+        reader_ = ends[0];
+    }
+
+    bool collect() {
+        if (child_ <= 0) return false;
+        std::array<char, 4096> buffer{};
+        const auto count = read(reader_, buffer.data(), buffer.size());
+        if (count > 0) {
+            report_.append(buffer.data(), std::min(static_cast<std::size_t>(count),
+                                                   buffer.size() - report_.size()));
+            return false;
+        }
+        if (count == -1 && (errno == EAGAIN || errno == EINTR)) return false;
+        int status = 0;
+        const auto result = waitpid(child_, &status, WNOHANG);
+        if (result == 0 || (result == -1 && errno == EINTR)) return false;
+        std::string next = "EC ERR";
+        if (result == child_ && WIFEXITED(status)) {
+            if (WEXITSTATUS(status) == 127) next = "EC N/A";
+            if (WEXITSTATUS(status) == 0 && count == 0) next = masterStatus(report_);
+        }
+        close(reader_);
+        reader_ = -1;
+        child_ = -1;
+        const auto changed = label != next;
+        label = std::move(next);
+        return changed;
+    }
+
+    std::string label = "EC ?";
+    bool running() const { return child_ > 0; }
+
+private:
+    pid_t child_ = -1;
+    int reader_ = -1;
+    std::string report_;
+    std::chrono::steady_clock::time_point nextCheck_{};
+};
+
 class Terminal {
 public:
     Terminal() {
@@ -769,8 +863,10 @@ int main() {
     auto link = ethernetLink();
     auto clock = localClock();
     auto battery = batteryLevel();
+    MasterMonitor master;
     auto refreshAt = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     for (;;) {
+        master.refresh();
         const auto size = terminalSize();
         const auto columns = static_cast<std::size_t>(size.ws_col);
         const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 3));
@@ -797,7 +893,7 @@ int main() {
         header.resize(columns, ' ');
         std::cout << "\033[H\033[2J\033[1;30;46m" << header << "\033[0m\n";
         auto status = notice ? std::string(notice)
-                             : std::to_string(commands[selected].timeoutMs) + " ms | " +
+                             : master.label + " | " + std::to_string(commands[selected].timeoutMs) + " ms | " +
                                commands[selected].category;
         if (interrupted.notice && notice == interrupted.notice) status += " | S Save";
         std::cout << "\033[36m" << status.substr(0, columns) << "\033[0m\n";
@@ -816,7 +912,8 @@ int main() {
         Key key = Key::Other;
         bool statusChanged = false;
         while (key == Key::Other && !statusChanged) {
-            key = readKey(pending > 0 ? 50 : 1000);
+            key = readKey(pending > 0 || master.running() ? 50 : 1000);
+            statusChanged = master.collect();
             if (pending > 0) {
                 const auto result = waitpid(pending, nullptr, WNOHANG);
                 if (result == pending || (result == -1 && errno == ECHILD)) pending = -1;
@@ -826,11 +923,12 @@ int main() {
                 const auto nextLink = ethernetLink();
                 const auto nextClock = localClock();
                 const auto nextBattery = batteryLevel();
-                statusChanged = nextLink != link || nextClock != clock || nextBattery != battery;
+                statusChanged = statusChanged || nextLink != link || nextClock != clock || nextBattery != battery;
                 link = nextLink;
                 clock = nextClock;
                 battery = nextBattery;
                 refreshAt = now + std::chrono::seconds(1);
+                master.refresh();
             }
         }
         if (key == Key::Other) continue;
