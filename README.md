@@ -83,6 +83,9 @@ Logs are stored in `~/.local/share/cardputer-command-runner/logs/` by default. S
 
 From the main menu, press **L** to see saved logs, newest first. Select a log with **F/X** and press **Enter** to read it. **Esc** goes back. To delete a log, press **D** in the archive and confirm with **Enter** or cancel with **Esc**.
 
+The archive header previews the selected log's command as you move through
+the list. Logs without a readable command header still open normally.
+
 Press **B** in the archive to filter logs by filename, command, or output. The
 search matches exact text within the first 32 KiB of each log. **Esc** clears
 the filter and restores the full archive.

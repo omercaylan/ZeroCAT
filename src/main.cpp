@@ -769,6 +769,20 @@ auto listLogs(const std::string& query) {
     return logs;
 }
 
+std::string logCommand(const std::filesystem::path& path) {
+    std::ifstream input(path);
+    constexpr std::string_view prefix = "Command: ";
+    std::array<char, prefix.size() + 1024 + 2> header{};
+    if (!input.getline(header.data(), header.size())) return {};
+    std::string_view line(header.data());
+    if (line.substr(0, prefix.size()) != prefix) return {};
+    line.remove_prefix(prefix.size());
+    if (std::any_of(line.begin(), line.end(), [](unsigned char ch) {
+            return ch < 32 || ch == 127;
+        })) return {};
+    return std::string(line);
+}
+
 const char* browseLogs() {
     std::string query;
     auto logs = listLogs(query);
@@ -781,8 +795,14 @@ const char* browseLogs() {
         const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 3));
         first = std::min(first, selected);
         if (selected - first >= visible) first = selected - visible + 1;
-        const auto header = query.empty() ? "Saved logs" : "Find: " + query;
-        std::cout << "\033[H\033[2J" << (notice ? std::string(notice) : header).substr(0, size.ws_col) << '\n';
+        auto header = query.empty() ? "Saved logs" : "Find: " + query;
+        if (notice) {
+            header = notice;
+        } else {
+            const auto command = logCommand(logs[selected].second);
+            if (!command.empty()) header += " | " + command;
+        }
+        std::cout << "\033[H\033[2J" << header.substr(0, size.ws_col) << '\n';
         for (auto index = first; index < std::min(first + visible, logs.size()); ++index) {
             const auto filename = logs[index].second.filename().string();
             std::cout << (index == selected ? "\033[7m> " : "  ")
