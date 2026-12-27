@@ -642,8 +642,8 @@ Key view(const Output& output, const char* title, bool savedLog = false) {
             }
             std::cout << '\n';
         }
-        const auto footer = notice ? notice : savedLog ? "F/X Z/C B Find N Next Esc Back"
-                                                       : "B Find N Next R Run S Save Esc";
+        const auto footer = notice ? notice : savedLog ? "U/I Page B Find N Next Esc Back"
+                                                       : "U/I Page B Find N Next R Run S";
         std::cout << "\033[36m" << std::string_view(footer).substr(0, columns)
                   << "\033[0m" << std::flush;
         const auto key = readKey();
@@ -695,6 +695,8 @@ Key view(const Output& output, const char* title, bool savedLog = false) {
                 break;
             case Key::Up: if (offset > 0) --offset; break;
             case Key::Down: if (offset < maxOffset) ++offset; break;
+            case Key::MoveUp: offset -= std::min(offset, static_cast<std::size_t>(rows)); break;
+            case Key::MoveDown: offset = std::min(offset + rows, maxOffset); break;
             case Key::Left: column -= std::min(column, std::size_t{8}); break;
             case Key::Copy:
             case Key::Right: column = std::min(column + 8, maxColumn); break;
@@ -950,7 +952,8 @@ int main() {
                        "E      Edit command", "C      Copy command", "D      Delete command",
                        "U/I    Reorder commands", "B      Search commands", "G      Set category",
                        "T      Change timeout", "L      Open saved logs", "Logs: B Search", "Q      Quit",
-                       "Output: F/X Z/C scroll", "B Find / N Next match", "R      Run again", "S      Save output",
+                       "Output: F/X Z/C scroll", "U/I    Page up / down", "B Find / N Next match",
+                       "R      Run again", "S      Save output",
                        "Menu: S Save interrupted run",
                        "Esc    Back / cancel"}, 0},
                      "Keyboard shortcuts", true);
