@@ -260,7 +260,7 @@ private:
 
 enum class Key {
     Up, Down, Left, Right, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown,
-    Timeout, Save, Logs, Search, Next, Category, Help, Rerun, Quit, Other
+    Timeout, Save, Logs, Search, Next, Category, Help, Rerun, First, Last, Quit, Other
 };
 
 int readByte(int delay) {
@@ -276,6 +276,8 @@ int readByte(int delay) {
 
 Key readKey(int delay = -1) {
     switch (readByte(delay)) {
+        case '1': return Key::First;
+        case '0': return Key::Last;
         case 'a':
         case 'A': return Key::Add;
         case 'e':
@@ -967,8 +969,10 @@ int main() {
         switch (key) {
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
+            case Key::First: selected = 0; break;
+            case Key::Last: selected = commands.size() - 1; break;
             case Key::Help:
-                view({{"F/X    Select command", "Enter  Run command", "A      Add command",
+                view({{"F/X    Select command", "1/0    First / last command", "Enter  Run command", "A      Add command",
                        "E      Edit command", "C      Copy command", "D      Delete command",
                        "U/I    Reorder commands", "B      Search commands", "G      Set category",
                        "T      Change timeout", "L      Open saved logs", "Logs: B Search", "Q      Quit",

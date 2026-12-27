@@ -38,6 +38,7 @@ BQ27220 fuel gauge when space permits. `--%` indicates unavailable data.
 | Key | Action |
 | --- | --- |
 | **F / X** or **Up / Down** | Move through the list or scroll output |
+| **1 / 0** | Jump to the first or last command in the main menu |
 | **Enter** | Run the selected command |
 | **A / E** | Add a command or edit the selected one |
 | **C** | Copy the selected command and its timeout to the end of the list and select the copy |
