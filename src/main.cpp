@@ -260,7 +260,7 @@ private:
 
 enum class Key {
     Up, Down, Left, Right, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown,
-    Timeout, Save, Logs, Search, Next, Category, Help, Rerun, First, Last, Quit, Other
+    Timeout, Save, Logs, Search, Next, Category, Help, Rerun, First, Last, FailedOnly, Quit, Other
 };
 
 int readByte(int delay) {
@@ -278,6 +278,8 @@ Key readKey(int delay = -1) {
     switch (readByte(delay)) {
         case '1': return Key::First;
         case '0': return Key::Last;
+        case 'o':
+        case 'O': return Key::FailedOnly;
         case 'a':
         case 'A': return Key::Add;
         case 'e':
@@ -741,10 +743,19 @@ bool confirmDelete(const char* prompt, std::string_view name, std::size_t width)
     }
 }
 
-bool logMatches(const std::filesystem::path& path, const std::string& query) {
-    if (query.empty() || path.filename().string().find(query) != std::string::npos) return true;
+bool logMatches(const std::filesystem::path& path, const std::string& query, bool failedOnly) {
+    const bool filenameMatches = query.empty() || path.filename().string().find(query) != std::string::npos;
+    if (!failedOnly && filenameMatches) return true;
     try {
         const auto output = readLog(path);
+        if (failedOnly) {
+            const auto headerEnd = std::find(output.lines.begin(), output.lines.end(), "");
+            const auto status = std::find_if(output.lines.begin(), headerEnd, [](const auto& line) {
+                return line.compare(0, 8, "Status: ") == 0;
+            });
+            if (status == headerEnd || *status != "Status: failed") return false;
+        }
+        if (filenameMatches) return true;
         for (const auto& line : output.lines) {
             if (line.find(query) != std::string::npos) return true;
         }
@@ -754,7 +765,7 @@ bool logMatches(const std::filesystem::path& path, const std::string& query) {
     return false;
 }
 
-auto listLogs(const std::string& query) {
+auto listLogs(const std::string& query, bool failedOnly = false) {
     namespace fs = std::filesystem;
     const auto directory = logDirectory();
     std::vector<std::pair<fs::file_time_type, fs::path>> logs;
@@ -766,7 +777,7 @@ auto listLogs(const std::string& query) {
                             [](unsigned char ch) { return ch < 32 || ch >= 127; })) continue;
             std::error_code error;
             const auto time = entry.last_write_time(error);
-            if (!error && logMatches(entry.path(), query)) logs.emplace_back(time, entry.path());
+            if (!error && logMatches(entry.path(), query, failedOnly)) logs.emplace_back(time, entry.path());
         }
     }
     std::sort(logs.rbegin(), logs.rend());
@@ -789,6 +800,7 @@ std::string logCommand(const std::filesystem::path& path) {
 
 const char* browseLogs() {
     std::string query;
+    bool failedOnly = false;
     auto logs = listLogs(query);
     if (logs.empty()) return "No saved logs";
     std::size_t selected = 0;
@@ -799,7 +811,8 @@ const char* browseLogs() {
         const auto visible = static_cast<std::size_t>(std::max(1, size.ws_row - 3));
         first = std::min(first, selected);
         if (selected - first >= visible) first = selected - visible + 1;
-        auto header = query.empty() ? "Saved logs" : "Find: " + query;
+        auto header = query.empty() ? std::string("Saved logs") : "Find: " + query;
+        if (failedOnly) header = "Failed | " + header;
         if (notice) {
             header = notice;
         } else {
@@ -813,26 +826,32 @@ const char* browseLogs() {
                       << filename.substr(0, std::max(1, size.ws_col - 2)) << "\033[0m\n";
         }
         std::cout << "F/X Move Enter Open D Del\nB Search "
-                  << (query.empty() ? "Esc Back" : "Esc Clear") << std::flush;
+                  << (failedOnly ? "O All " : "O Failed ")
+                  << (query.empty() && !failedOnly ? "Esc Back" : "Esc Clear") << std::flush;
         const auto key = readKey();
         notice = nullptr;
         switch (key) {
             case Key::Escape:
-                if (query.empty()) return nullptr;
+                if (query.empty() && !failedOnly) return nullptr;
+                failedOnly = false;
                 query.clear();
                 logs = listLogs(query);
                 if (logs.empty()) return "No saved logs";
                 selected = first = 0;
                 break;
+            case Key::FailedOnly:
             case Key::Search: {
-                auto text = editField("Search logs", {}, "Find");
-                if (text.empty()) break;
-                auto matches = listLogs(text);
+                const bool searching = key == Key::Search;
+                auto text = searching ? editField("Search logs", {}, "Find") : query;
+                if (searching && text.empty()) break;
+                const bool nextFailedOnly = searching ? failedOnly : !failedOnly;
+                auto matches = listLogs(text, nextFailedOnly);
                 if (matches.empty()) {
-                    notice = "No matching logs";
+                    notice = nextFailedOnly ? "No matching failed logs" : "No matching logs";
                     break;
                 }
                 logs.swap(matches);
+                failedOnly = nextFailedOnly;
                 query = std::move(text);
                 selected = first = 0;
                 break;
@@ -851,7 +870,8 @@ const char* browseLogs() {
                 logs.erase(logs.begin() + selected);
                 notice = removed ? "Log deleted" : "Log already missing";
                 if (logs.empty()) {
-                    if (query.empty()) return notice;
+                    if (query.empty() && !failedOnly) return notice;
+                    failedOnly = false;
                     query.clear();
                     logs = listLogs(query);
                     if (logs.empty()) return notice;
@@ -977,7 +997,7 @@ int main() {
                 view({{"F/X    Select command", "1/0    First / last command", "Enter  Run command", "A      Add command",
                        "E      Edit command", "C      Copy command", "D      Delete command",
                        "U/I    Reorder commands", "B      Search commands", "G      Set category",
-                       "T      Change timeout", "L      Open saved logs", "Logs: B Search", "Q      Quit",
+                       "T      Change timeout", "L      Open saved logs", "Logs: B Search O Failed", "Q      Quit",
                        "Output: F/X Z/C scroll", "U/I    Page up / down", "1/0    First / last page",
                        "B Find / N Next match",
                        "R      Run again", "S      Save output",
