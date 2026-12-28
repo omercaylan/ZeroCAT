@@ -71,6 +71,8 @@ match and wraps back to the first one. The selected match is highlighted.
 In command output and saved logs, use **F/X** for vertical scrolling and
 **Z/C** (or the left/right arrow keys) for horizontal scrolling.
 Press **U** or **I** to move up or down by one screen of output.
+Press **1** to jump to the beginning or **0** to jump to the end of a command
+result or an open log. Both keys keep the current horizontal position.
 The output header shows the selected command, exit status, duration, and
 visible line range. When a line extends beyond the screen, `C` followed by
 a number indicates the first visible column.

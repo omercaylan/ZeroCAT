@@ -699,6 +699,8 @@ Key view(const Output& output, const char* title, bool savedLog = false) {
             case Key::Down: if (offset < maxOffset) ++offset; break;
             case Key::MoveUp: offset -= std::min(offset, static_cast<std::size_t>(rows)); break;
             case Key::MoveDown: offset = std::min(offset + rows, maxOffset); break;
+            case Key::First: offset = 0; break;
+            case Key::Last: offset = maxOffset; break;
             case Key::Left: column -= std::min(column, std::size_t{8}); break;
             case Key::Copy:
             case Key::Right: column = std::min(column + 8, maxColumn); break;
@@ -976,7 +978,8 @@ int main() {
                        "E      Edit command", "C      Copy command", "D      Delete command",
                        "U/I    Reorder commands", "B      Search commands", "G      Set category",
                        "T      Change timeout", "L      Open saved logs", "Logs: B Search", "Q      Quit",
-                       "Output: F/X Z/C scroll", "U/I    Page up / down", "B Find / N Next match",
+                       "Output: F/X Z/C scroll", "U/I    Page up / down", "1/0    First / last page",
+                       "B Find / N Next match",
                        "R      Run again", "S      Save output",
                        "Menu: S Save interrupted run",
                        "Esc    Back / cancel"}, 0},
