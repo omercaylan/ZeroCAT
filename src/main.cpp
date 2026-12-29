@@ -825,7 +825,7 @@ const char* browseLogs() {
             std::cout << (index == selected ? "\033[7m> " : "  ")
                       << filename.substr(0, std::max(1, size.ws_col - 2)) << "\033[0m\n";
         }
-        std::cout << "F/X Move Enter Open D Del\nB Search "
+        std::cout << "F/X Move 1/0 Ends Enter Open\nD Del B Find "
                   << (failedOnly ? "O All " : "O Failed ")
                   << (query.empty() && !failedOnly ? "Esc Back" : "Esc Clear") << std::flush;
         const auto key = readKey();
@@ -859,6 +859,8 @@ const char* browseLogs() {
             case Key::Quit: return nullptr;
             case Key::Up: if (selected > 0) --selected; break;
             case Key::Down: if (selected + 1 < logs.size()) ++selected; break;
+            case Key::First: selected = 0; break;
+            case Key::Last: selected = logs.size() - 1; break;
             case Key::Delete: {
                 const auto& path = logs[selected].second;
                 if (!confirmDelete("Delete log?", path.filename().string(), size.ws_col)) break;
