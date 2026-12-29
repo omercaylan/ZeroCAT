@@ -43,7 +43,7 @@ BQ27220 fuel gauge when space permits. `--%` indicates unavailable data.
 | **A / E** | Add a command or edit the selected one |
 | **C** | Copy the selected command and its timeout to the end of the list and select the copy |
 | **U / I** | Move the selected command up or down and save the new order |
-| **B** | Search commands by text or category, select a match, and return to it in the main menu |
+| **B** | Search command text or categories regardless of ASCII letter case, then select a match |
 | **G** | Assign a category to the selected command (up to 24 characters) |
 | **D** | Delete the selected command after confirmation |
 | **T** | Change the selected command's timeout in milliseconds |

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <csignal>
@@ -361,10 +362,17 @@ const char* searchCommands(const std::vector<Command>& commands, std::size_t& se
     const auto query = editField("Search commands", {}, "Find");
     if (query.empty()) return nullptr;
 
+    const auto matchesQuery = [&query](std::string_view field) {
+        return std::search(field.begin(), field.end(), query.begin(), query.end(),
+                           [](unsigned char a, unsigned char b) {
+                               return std::tolower(a) == std::tolower(b);
+                           }) != field.end();
+    };
     std::vector<std::size_t> matches;
     for (std::size_t index = 0; index < commands.size(); ++index) {
-        if (commands[index].text.find(query) != std::string::npos ||
-            commands[index].category.find(query) != std::string::npos) matches.push_back(index);
+        if (matchesQuery(commands[index].text) || matchesQuery(commands[index].category)) {
+            matches.push_back(index);
+        }
     }
     if (matches.empty()) return "No matching commands";
 
