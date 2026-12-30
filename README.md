@@ -90,6 +90,8 @@ including filtered results.
 
 The archive header previews the selected log's command as you move through
 the list. Logs without a readable command header still open normally.
+The position counter shows the selected log and the total in the current
+list. For example, `2/5` means the second of five matching logs.
 
 Press **B** in the archive to filter logs by filename, command, or output. The
 search ignores ASCII letter case and reads the first 32 KiB of each log. **Esc** clears

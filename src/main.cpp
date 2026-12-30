@@ -828,6 +828,7 @@ const char* browseLogs() {
         } else {
             const auto command = logCommand(logs[selected].second);
             if (!command.empty()) header += " | " + command;
+            header = std::to_string(selected + 1) + "/" + std::to_string(logs.size()) + " " + header;
         }
         std::cout << "\033[H\033[2J" << header.substr(0, size.ws_col) << '\n';
         for (auto index = first; index < std::min(first + visible, logs.size()); ++index) {
