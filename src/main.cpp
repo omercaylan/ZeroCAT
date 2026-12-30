@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -261,7 +262,7 @@ private:
 
 enum class Key {
     Up, Down, Left, Right, Enter, Escape, Add, Edit, Copy, Delete, MoveUp, MoveDown,
-    Timeout, Save, Logs, Search, Next, Category, Help, Rerun, First, Last, FailedOnly, Quit, Other
+    Timeout, Save, Logs, Search, Next, Category, Help, Rerun, First, Last, FailedOnly, LastRun, Quit, Other
 };
 
 int readByte(int delay) {
@@ -279,6 +280,8 @@ Key readKey(int delay = -1) {
     switch (readByte(delay)) {
         case '1': return Key::First;
         case '0': return Key::Last;
+        case 'j':
+        case 'J': return Key::LastRun;
         case 'o':
         case 'O': return Key::FailedOnly;
         case 'a':
@@ -915,6 +918,7 @@ int main() {
     std::size_t selected = 0;
     std::size_t first = 0;
     pid_t pending = -1;
+    std::optional<std::size_t> lastRun;
     Output interrupted{{}, 1};
     std::string interruptedCommand;
     const char* notice = nullptr;
@@ -1006,8 +1010,13 @@ int main() {
             case Key::Down: if (selected + 1 < commands.size()) ++selected; break;
             case Key::First: selected = 0; break;
             case Key::Last: selected = commands.size() - 1; break;
+            case Key::LastRun:
+                if (lastRun) selected = *lastRun;
+                else notice = "No command run yet";
+                break;
             case Key::Help:
-                view({{"F/X    Select command", "1/0    First / last command", "Enter  Run command", "A      Add command",
+                view({{"F/X    Select command", "1/0    First / last command", "J      Jump to last run",
+                       "Enter  Run command", "A      Add command",
                        "E      Edit command", "C      Copy command", "D      Delete command",
                        "U/I    Reorder commands", "B      Search commands", "G      Set category",
                        "T      Change timeout", "L      Open saved logs", "Logs: B Search O Failed", "Q      Quit",
@@ -1090,6 +1099,8 @@ int main() {
                     std::swap(updated[selected], updated[destination]);
                     saveCommands(updated);
                     commands.swap(updated);
+                    if (lastRun == selected) lastRun = destination;
+                    else if (lastRun == destination) lastRun = selected;
                     selected = destination;
                     notice = "Command moved";
                 } catch (const std::exception&) {
@@ -1129,6 +1140,8 @@ int main() {
                     updated.erase(updated.begin() + selected);
                     saveCommands(updated);
                     commands.swap(updated);
+                    if (lastRun == selected) lastRun.reset();
+                    else if (lastRun && *lastRun > selected) --*lastRun;
                     selected = std::min(selected, commands.size() - 1);
                     notice = "Command deleted";
                 } catch (const std::exception&) {
@@ -1155,6 +1168,7 @@ int main() {
                     break;
                 }
                 const auto& command = commands[selected];
+                lastRun = selected;
                 interrupted = Output{{}, 1};
                 do {
                     auto output = execute(command, pending);
