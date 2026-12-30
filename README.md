@@ -92,7 +92,7 @@ The archive header previews the selected log's command as you move through
 the list. Logs without a readable command header still open normally.
 
 Press **B** in the archive to filter logs by filename, command, or output. The
-search matches exact text within the first 32 KiB of each log. **Esc** clears
+search ignores ASCII letter case and reads the first 32 KiB of each log. **Esc** clears
 the filter and restores the full archive.
 
 Press **O** in the archive to show only logs with a failed exit status. Press

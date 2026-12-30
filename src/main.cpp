@@ -358,19 +358,21 @@ std::string editField(const char* title, std::string text, const char* action = 
     }
 }
 
+bool containsIgnoringCase(std::string_view field, std::string_view query) {
+    return query.empty() || std::search(field.begin(), field.end(), query.begin(), query.end(),
+                                        [](unsigned char a, unsigned char b) {
+                                            return std::tolower(a) == std::tolower(b);
+                                        }) != field.end();
+}
+
 const char* searchCommands(const std::vector<Command>& commands, std::size_t& selected) {
     const auto query = editField("Search commands", {}, "Find");
     if (query.empty()) return nullptr;
 
-    const auto matchesQuery = [&query](std::string_view field) {
-        return std::search(field.begin(), field.end(), query.begin(), query.end(),
-                           [](unsigned char a, unsigned char b) {
-                               return std::tolower(a) == std::tolower(b);
-                           }) != field.end();
-    };
     std::vector<std::size_t> matches;
     for (std::size_t index = 0; index < commands.size(); ++index) {
-        if (matchesQuery(commands[index].text) || matchesQuery(commands[index].category)) {
+        if (containsIgnoringCase(commands[index].text, query) ||
+            containsIgnoringCase(commands[index].category, query)) {
             matches.push_back(index);
         }
     }
@@ -752,7 +754,7 @@ bool confirmDelete(const char* prompt, std::string_view name, std::size_t width)
 }
 
 bool logMatches(const std::filesystem::path& path, const std::string& query, bool failedOnly) {
-    const bool filenameMatches = query.empty() || path.filename().string().find(query) != std::string::npos;
+    const bool filenameMatches = containsIgnoringCase(path.filename().string(), query);
     if (!failedOnly && filenameMatches) return true;
     try {
         const auto output = readLog(path);
@@ -765,7 +767,7 @@ bool logMatches(const std::filesystem::path& path, const std::string& query, boo
         }
         if (filenameMatches) return true;
         for (const auto& line : output.lines) {
-            if (line.find(query) != std::string::npos) return true;
+            if (containsIgnoringCase(line, query)) return true;
         }
     } catch (const std::runtime_error&) {
         // A log may disappear or become unreadable during a search.
