@@ -66,8 +66,8 @@ After a cancellation or timeout, press **S** in the main menu to save the
 captured partial output before running another command. The log records the
 reason for interruption and marks the exit code as unavailable.
 
-Press **B** in a result or an open log to find text. **N** jumps to the next
-match and wraps back to the first one. The selected match is highlighted.
+Press **B** in a result or an open log to find text. **P** jumps to the previous
+match and **N** jumps to the next. Both wrap around and highlight the selected match.
 
 In command output and saved logs, use **F/X** for vertical scrolling and
 **Z/C** (or the left/right arrow keys) for horizontal scrolling.
