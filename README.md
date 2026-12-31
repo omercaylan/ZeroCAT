@@ -69,6 +69,9 @@ reason for interruption and marks the exit code as unavailable.
 Press **B** in a result or an open log to find text. **P** jumps to the previous
 match and **N** jumps to the next. Both wrap around and highlight the selected match.
 
+In the command search results, press **1** for the first match or **0** for
+the last. **Enter** selects the command in the main menu and **Esc** cancels.
+
 In command output and saved logs, use **F/X** for vertical scrolling and
 **Z/C** (or the left/right arrow keys) for horizontal scrolling.
 Press **U** or **I** to move up or down by one screen of output.

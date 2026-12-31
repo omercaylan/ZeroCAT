@@ -404,10 +404,12 @@ const char* searchCommands(const std::vector<Command>& commands, std::size_t& se
             }
             std::cout << '\n';
         }
-        std::cout << "\033[7mF/X Select Enter Choose\033[0m\n\033[7mEsc Back\033[0m" << std::flush;
+        std::cout << "\033[7mF/X Select 1/0 First/Last\033[0m\n\033[7mEnter Choose Esc Back\033[0m" << std::flush;
         switch (readKey()) {
             case Key::Up: if (result > 0) --result; break;
             case Key::Down: if (result + 1 < matches.size()) ++result; break;
+            case Key::First: result = 0; break;
+            case Key::Last: result = matches.size() - 1; break;
             case Key::Enter:
                 selected = matches[result];
                 return nullptr;
@@ -1023,7 +1025,8 @@ int main() {
                 view({{"F/X    Select command", "1/0    First / last command", "J      Jump to last run",
                        "Enter  Run command", "A      Add command",
                        "E      Edit command", "C      Copy command", "D      Delete command",
-                       "U/I    Reorder commands", "B      Search commands", "G      Set category",
+                       "U/I    Reorder commands", "B      Search commands", "Find: 1/0 First / last match",
+                       "G      Set category",
                        "T      Change timeout", "L      Open saved logs", "Logs: B Search O Failed", "Q      Quit",
                        "Output: F/X Z/C scroll", "U/I    Page up / down", "1/0    First / last page",
                        "B Find / P Prev / N Next",
