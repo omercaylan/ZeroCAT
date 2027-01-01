@@ -391,7 +391,10 @@ const char* searchCommands(const std::vector<Command>& commands, std::size_t& se
         const auto columns = static_cast<std::size_t>(size.ws_col);
         first = std::min(first, result);
         if (result - first >= visible) first = result - visible + 1;
-        const auto header = "Matches " + std::to_string(result + 1) + "/" + std::to_string(matches.size());
+        const auto& match = commands[matches[result]];
+        const auto position = std::to_string(result + 1) + "/" + std::to_string(matches.size());
+        const auto details = position + " " + std::to_string(match.timeoutMs) + "ms | " + match.category;
+        const auto header = details.size() + 8 <= columns ? "Matches " + details : details;
         std::cout << "\033[H\033[2J\033[1;30;46m" << header.substr(0, columns)
                   << "\033[0m\n";
         for (auto index = first; index < first + visible; ++index) {
