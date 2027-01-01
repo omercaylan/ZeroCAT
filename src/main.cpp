@@ -846,7 +846,7 @@ const char* browseLogs() {
             std::cout << (index == selected ? "\033[7m> " : "  ")
                       << filename.substr(0, std::max(1, size.ws_col - 2)) << "\033[0m\n";
         }
-        std::cout << "F/X Move 1/0 Ends Enter Open\nD Del B Find "
+        std::cout << "F/X U/I Page 1/0 Ends Enter Open\nD Del B Find "
                   << (failedOnly ? "O All " : "O Failed ")
                   << (query.empty() && !failedOnly ? "Esc Back" : "Esc Clear") << std::flush;
         const auto key = readKey();
@@ -882,6 +882,8 @@ const char* browseLogs() {
             case Key::Down: if (selected + 1 < logs.size()) ++selected; break;
             case Key::First: selected = 0; break;
             case Key::Last: selected = logs.size() - 1; break;
+            case Key::MoveUp: selected -= std::min(selected, visible); break;
+            case Key::MoveDown: selected = std::min(selected + visible, logs.size() - 1); break;
             case Key::Delete: {
                 const auto& path = logs[selected].second;
                 if (!confirmDelete("Delete log?", path.filename().string(), size.ws_col)) break;
@@ -1027,7 +1029,8 @@ int main() {
                        "E      Edit command", "C      Copy command", "D      Delete command",
                        "U/I    Reorder commands", "B      Search commands", "Find: 1/0 First / last match",
                        "G      Set category",
-                       "T      Change timeout", "L      Open saved logs", "Logs: B Search O Failed", "Q      Quit",
+                       "T      Change timeout", "L      Open saved logs", "Logs: U/I Page up / down",
+                       "Logs: B Search O Failed", "Q      Quit",
                        "Output: F/X Z/C scroll", "U/I    Page up / down", "1/0    First / last page",
                        "B Find / P Prev / N Next",
                        "R      Run again", "S      Save output",
