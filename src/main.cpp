@@ -384,6 +384,7 @@ const char* searchCommands(const std::vector<Command>& commands, std::size_t& se
     if (matches.empty()) return "No matching commands";
 
     std::size_t result = 0;
+    std::size_t column = 0;
     std::size_t first = 0;
     for (;;) {
         const auto size = terminalSize();
@@ -392,6 +393,9 @@ const char* searchCommands(const std::vector<Command>& commands, std::size_t& se
         first = std::min(first, result);
         if (result - first >= visible) first = result - visible + 1;
         const auto& match = commands[matches[result]];
+        const auto textWidth = static_cast<std::size_t>(std::max(1, size.ws_col - 2));
+        const auto maxColumn = match.text.size() > textWidth ? match.text.size() - textWidth : 0;
+        column = std::min(column, maxColumn);
         const auto position = std::to_string(result + 1) + "/" + std::to_string(matches.size());
         const auto details = position + " " + std::to_string(match.timeoutMs) + "ms | " + match.category;
         const auto header = details.size() + 8 <= columns ? "Matches " + details : details;
@@ -400,17 +404,21 @@ const char* searchCommands(const std::vector<Command>& commands, std::size_t& se
         for (auto index = first; index < first + visible; ++index) {
             if (index < matches.size()) {
                 std::string row = result == index ? "> " : "  ";
-                row += commands[matches[index]].text;
+                row += commands[matches[index]].text.substr(index == result ? column : 0, textWidth);
                 row.resize(columns, ' ');
                 if (result == index) std::cout << "\033[1;30;46m";
                 std::cout << row << "\033[0m";
             }
             std::cout << '\n';
         }
-        std::cout << "\033[7mF/X Select 1/0 First/Last\033[0m\n\033[7mEnter Choose Esc Back\033[0m" << std::flush;
+        std::cout << "\033[7mF/X Select 1/0 Ends Z/C Scroll\033[0m\n\033[7mEnter Choose Esc Back\033[0m" << std::flush;
+        const auto previous = result;
         switch (readKey()) {
             case Key::Up: if (result > 0) --result; break;
             case Key::Down: if (result + 1 < matches.size()) ++result; break;
+            case Key::Left: column -= std::min(column, std::size_t{8}); break;
+            case Key::Copy:
+            case Key::Right: column = std::min(column + 8, maxColumn); break;
             case Key::First: result = 0; break;
             case Key::Last: result = matches.size() - 1; break;
             case Key::Enter:
@@ -420,6 +428,7 @@ const char* searchCommands(const std::vector<Command>& commands, std::size_t& se
             case Key::Quit: return nullptr;
             default: break;
         }
+        if (previous != result) column = 0;
     }
 }
 

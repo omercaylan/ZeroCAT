@@ -73,6 +73,8 @@ In the command search results, press **1** for the first match or **0** for
 the last. **Enter** selects the command in the main menu and **Esc** cancels.
 The search header shows the selected result's position, timeout in milliseconds,
 and category. Long categories are clipped to the screen width.
+Use **Z/C** or the left/right arrows to scroll the selected search result
+horizontally. Selecting a different result resets the scroll position.
 
 In command output and saved logs, use **F/X** for vertical scrolling and
 **Z/C** (or the left/right arrow keys) for horizontal scrolling.
